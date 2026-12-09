@@ -30,10 +30,44 @@ struct ChassisCommand
     int16_t current[chassis::Chassis::kWheelCount];   // 四轮目标电流原始值，槽 0–3 ↔ CAN 0x201–0x204
 };
 
+/**
+ * @brief 每槽命令状态（与上位机 topic/gimbal 的 Cmd 枚举对齐）
+ */
+enum class GimbalCmd : uint8_t
+{
+    None    = 0,                       // 无命令
+    Normal  = 1,                       // 正常：透传该槽力矩
+    Enable  = 2,                       // 使能该槽电机
+    Disable = 3,                       // 失能该槽电机
+};
+
+/**
+ * @brief 云台下行报文：四槽目标力矩（N·m）+ 每槽命令状态
+ */
+struct GimbalCommand
+{
+    float     torque[4];               // 四槽目标力矩 N·m，槽位 = 数组下标
+    GimbalCmd cmd[4];                  // 每槽命令状态：0=无命令 1=正常（透传力矩）2=使能 3=失能
+
+    /**
+     * @brief 用四槽目标力矩填满
+     * @param torque_nm 四槽目标力矩 N·m（下标 = 槽位）
+     */
+    void Fill(const float (&torque_nm)[4])
+    {
+        for (uint8_t i = 0; i < 4; ++i) {
+            torque[i] = torque_nm[i];
+        }
+    }
+};
+
 #pragma pack(pop)
 
 static_assert(sizeof(float) == 4);
+static_assert(sizeof(GimbalCmd) == 1);
 static_assert(sizeof(ChassisCommand) == 8);
+static_assert(sizeof(GimbalCommand) == 20);
 static_assert(std::is_trivially_copyable_v<ChassisCommand>);
+static_assert(std::is_trivially_copyable_v<GimbalCommand>);
 
 } // namespace topic::ecat_rx_pdo

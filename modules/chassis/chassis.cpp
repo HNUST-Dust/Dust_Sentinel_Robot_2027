@@ -71,8 +71,7 @@ const Chassis::Feedback (&Chassis::ReadAll())[Chassis::kWheelCount]
     {
         const auto snap = motors_.Read(slot);
 
-        fb_[slot].id      = slot;
-        fb_[slot].status  = static_cast<uint16_t>(motors_.Online(slot) ? 0x0001u : 0u);
+        fb_[slot].status  = motors_.Online(slot);
         fb_[slot].omega   = snap.omega;
         fb_[slot].current = snap.current;
     }
@@ -138,9 +137,9 @@ bool chassis_init()
 
 } // namespace
 
-CAN_RX_HANDLER(USER_RX_CAN1, 0x201, [](uint8_t* data) { instance::chassis::chassis_.OnRx(0, data); });
-CAN_RX_HANDLER(USER_RX_CAN1, 0x202, [](uint8_t* data) { instance::chassis::chassis_.OnRx(1, data); });
-CAN_RX_HANDLER(USER_RX_CAN1, 0x203, [](uint8_t* data) { instance::chassis::chassis_.OnRx(2, data); });
-CAN_RX_HANDLER(USER_RX_CAN1, 0x204, [](uint8_t* data) { instance::chassis::chassis_.OnRx(3, data); });
+CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 0, [](uint8_t* data) { instance::chassis::chassis_.OnRx(0, data); });
+CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 1, [](uint8_t* data) { instance::chassis::chassis_.OnRx(1, data); });
+CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 2, [](uint8_t* data) { instance::chassis::chassis_.OnRx(2, data); });
+CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 3, [](uint8_t* data) { instance::chassis::chassis_.OnRx(3, data); });
 
 REGISTER_INIT(chassis_init, PreInit, High, HaltOnFail, nullptr, "chassis_init");

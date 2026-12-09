@@ -13,6 +13,7 @@
 #include <zephyr/kernel.h>
 
 #include "pdo_layout.hpp"
+#include "gimbal.hpp"
 #include "Init_entry.hpp"
 #include "ecat_hal_hpm.hpp"
 #include "ethercat.hpp"
@@ -61,6 +62,7 @@ namespace thread::ecat {
 
 using namespace instance::ecat;
 using namespace instance::chassis;
+using namespace instance::gimbal;
 
 using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
@@ -124,7 +126,6 @@ static void FillInputs(PdoInputs& inputs)
 
     // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
     static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");
-    static_assert(offsetof(Chassis::Feedback, id)      == offsetof(DjiMotorFeedback, id));
     static_assert(offsetof(Chassis::Feedback, status)  == offsetof(DjiMotorFeedback, status));
     static_assert(offsetof(Chassis::Feedback, omega)   == offsetof(DjiMotorFeedback, omega));
     static_assert(offsetof(Chassis::Feedback, current) == offsetof(DjiMotorFeedback, current));
@@ -133,6 +134,35 @@ static void FillInputs(PdoInputs& inputs)
     const auto& fb = instance::chassis::chassis_.ReadAll();
 
     std::memcpy(inputs.dji_motor_feedback, fb, sizeof(fb));
+
+    DUST_LOG_DBG("chassis", "%f,%f,%f,%f,%d,%d,%d,%d",
+                 static_cast<double>(fb[0].current), static_cast<double>(fb[1].current),
+                 static_cast<double>(fb[2].current), static_cast<double>(fb[3].current),
+                 static_cast<int>(fb[0].status), static_cast<int>(fb[1].status),
+                 static_cast<int>(fb[2].status), static_cast<int>(fb[3].status));
+
+    // 达妙快照与 PDO 反馈块同布局，整块复制
+    static_assert(kGimbalCount == Gimbal::kCount, "dm count mismatch");
+    static_assert(sizeof  (Gimbal::Feedback) == sizeof(GimbalFeedback), "dm slot layout mismatch");
+    static_assert(offsetof(Gimbal::Feedback, status)   == offsetof(GimbalFeedback, status));
+    static_assert(offsetof(Gimbal::Feedback, position) == offsetof(GimbalFeedback, position));
+    static_assert(offsetof(Gimbal::Feedback, omega)    == offsetof(GimbalFeedback, omega));
+    static_assert(offsetof(Gimbal::Feedback, torque)   == offsetof(GimbalFeedback, torque));
+    static_assert(sizeof(Gimbal::Feedback) * kGimbalCount <= sizeof(inputs.gimbal_feedback), "too many dm slots");
+
+    const auto& gimbal_fb = gimbal_.ReadAll();
+
+    std::memcpy(inputs.gimbal_feedback, gimbal_fb, sizeof(gimbal_fb));
+
+    DUST_LOG_DBG("gimbal_yaw", "%f,%f,%f,%f,%f,%f,%d,%d",
+                 static_cast<double>(gimbal_fb[0].position), static_cast<double>(gimbal_fb[0].omega), static_cast<double>(gimbal_fb[0].torque),
+                 static_cast<double>(gimbal_fb[1].position), static_cast<double>(gimbal_fb[1].omega), static_cast<double>(gimbal_fb[1].torque),
+                 static_cast<int>(gimbal_fb[0].status), static_cast<int>(gimbal_fb[1].status));
+
+    DUST_LOG_DBG("gimbal_pitch", "%f,%f,%f,%f,%f,%f,%d,%d",
+                 static_cast<double>(gimbal_fb[2].position), static_cast<double>(gimbal_fb[2].omega), static_cast<double>(gimbal_fb[2].torque),
+                 static_cast<double>(gimbal_fb[3].position), static_cast<double>(gimbal_fb[3].omega), static_cast<double>(gimbal_fb[3].torque),
+                 static_cast<int>(gimbal_fb[2].status), static_cast<int>(gimbal_fb[3].status));
 }
 
 /**
@@ -207,11 +237,19 @@ static TaskResult Task(void* context)
 
     irq_unlock(key);
 
-    if (DecodeCommand(outputs, sm2_count, operational)) {
+    const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
+
+    if (ctrl_allowed)
+    {
         chassis_.Publish(outputs.chassis_command.current);
-    } else {
+    }
+    else
+    {
         chassis_.Publish({});
     }
+
+    // 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
+    gimbal_.Publish(outputs.gimbal_command);
 
     k_mutex_lock(&pdo_mutex_, K_FOREVER);
     outputs_ = outputs;

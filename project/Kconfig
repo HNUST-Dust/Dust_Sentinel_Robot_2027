@@ -82,6 +82,7 @@ config TRD_ECAT
     select DUST_DEV_ECAT_PHY_RTL8201F
     select DUST_ECAT_SII_FLASH_READONLY
     select DUST_MOD_DEV_CHASSIS
+    select DUST_MOD_DEV_GIMBAL
     select DUST_TPC_ECAT_TX_PDO
     select DUST_TPC_ECAT_RX_PDO
     help

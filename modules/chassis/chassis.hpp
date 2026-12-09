@@ -30,25 +30,26 @@ public:
     /**
      * @brief 单槽反馈快照（与 TxPDO 的 DjiMotorFeedback 同布局）
      */
+#pragma pack(push, 1)
     struct Feedback
     {
-        uint16_t id;            // 槽位 0–3
-        uint16_t status;        // bit0 在线
-        float    omega;         // 轮角速度 rad/s
-        float    current;       // 实际电流 A
+        bool  status;        // true = 在线（槽位 = 数组下标）
+        float omega;         // 轮角速度 rad/s
+        float current;       // 实际电流 A
     };
+#pragma pack(pop)
 
-    static constexpr uint8_t  kWheelCount  = 4;         // 底盘轮数
-    static constexpr uint16_t kRxIdBase    = 0x201;     // C620 反馈 ID 基准
-    static constexpr uint32_t kOnlineAgeMs = 100;       // 在线判定阈值 ms
+    static constexpr uint8_t  kWheelCount  = 4;         			// 底盘轮数
+    static constexpr uint16_t kRxIdBase    = 0x201;     			// C620 反馈 ID 基准
+    static constexpr uint32_t kOnlineAgeMs = 100;       			// 在线判定阈值 ms
 
-    bool Init();                                        			// 配置四个 C620（CAN1 由 can_tx 线程初始化）
+    bool 	 Init();                                        		// 配置四个 C620（CAN1 由 can_tx 线程初始化）
     Feedback Read(uint8_t slot) const;                  			// 读取指定槽反馈快照（最近一次 ReadAll 的结果）
     const Feedback (&ReadAll())[kWheelCount];           			// 维护整组快照并返回，用于整块复制
     uint16_t AgeMs(uint8_t slot) const;                 			// 距该槽最近一次反馈的 ms
     uint8_t  OnlineMask() const;                        			// 整组在线位图，bit i = 槽 i 在线
-    void OnRx(uint8_t slot, uint8_t* data);             			// CAN 接收分发（ISR 上下文）
-    void Publish(const int16_t (&current)[kWheelCount]);		    // 发布 0x200 电流到 can1 发送队列
+    void 	 OnRx(uint8_t slot, uint8_t* data);             		// CAN 接收分发（ISR 上下文）
+    void 	 Publish(const int16_t (&current)[kWheelCount]);		// 发布 0x200 电流到 can1 发送队列
 
 private:
     DjiGroup<DjiC620, kWheelCount> motors_ {};          // 四颗 C620 模板组
@@ -57,6 +58,6 @@ private:
 
 inline Chassis chassis_;                                // 模块唯一实例
 
-static_assert(sizeof(Chassis::Feedback) == 12, "Feedback must match PDO motor slot");
+static_assert(sizeof(Chassis::Feedback) == 9, "Feedback must match PDO motor slot");
 
 } // namespace instance::chassis

@@ -20,3 +20,8 @@ if(CONFIG_DUST_MOD_DEV_CHASSIS)
 	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/chassis/chassis.cpp)
 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/chassis)
 endif()
+
+if(CONFIG_DUST_MOD_DEV_GIMBAL)
+	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal/gimbal.cpp)
+	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal)
+endif()

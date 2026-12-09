@@ -92,7 +92,18 @@ static constexpr uint16_t kMotorFeedbackOffset = kImuOffset + sizeof(ImuFeedback
 static constexpr uint16_t kMotorCommandOffset  = sizeof(CommandHeader);
 
 // 全机 DJI 电机总数；当前只有底盘四个轮电机，后续其他部位的 DJI 电机加进来直接求和
-static constexpr uint8_t kDjiMotorCount 	   = chassis::Chassis::kWheelCount;
+static constexpr uint8_t  kDjiMotorCount 	   = chassis::Chassis::kWheelCount;
+
+// 达妙电机槽数：大 yaw / 小 yaw / 上 pitch / 下 pitch
+static constexpr uint8_t  kGimbalCount  	   = 4;
+
+// 电机块偏移
+static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset + sizeof(DjiMotorFeedback) * kDjiMotorCount;
+static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset  + sizeof(ChassisCommand);
+
+// 保留区长度：由总长与已用块推导，不写死
+static constexpr uint16_t kInputsPaddingBytes  = kPdoBytes - kGimbalFeedbackOffset - sizeof(GimbalFeedback) * kGimbalCount;
+static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset - sizeof(GimbalCommand);
 
 /**
  * @brief TxPDO：下位机 → 上位机，256 B
@@ -103,7 +114,8 @@ struct PdoInputs
     RemoteFeedback	  remote;
     ImuFeedback    	  imu;
     DjiMotorFeedback  dji_motor_feedback[kDjiMotorCount];   	// 槽 0–3 对应 CAN ID 0x201–0x204
-    uint8_t       	  padding[106];           					// 补齐到 256 B
+    GimbalFeedback    gimbal_feedback[kGimbalCount];     		// 偏移 138
+    uint8_t       	  padding[kInputsPaddingBytes];  			// 补齐到 256 B
 };
 
 /**
@@ -111,9 +123,10 @@ struct PdoInputs
  */
 struct PdoOutputs
 {
-    CommandHeader  	  header;              	// 偏移 0
-    ChassisCommand 	  chassis_command;     	// 偏移 23
-    uint8_t       	  reserved[225];       	// 偏移 31
+    CommandHeader  	  header;              						// 偏移 0
+    ChassisCommand 	  chassis_command;     						// 偏移 23
+    GimbalCommand 	  gimbal_command;  							// 偏移 31（四槽力矩 16 B + 每槽 cmd 4 B）
+    uint8_t       	  reserved[kOutputsReservedBytes];  		// 补齐到 256 B
 };
 
 #pragma pack(pop)
@@ -127,5 +140,8 @@ static_assert(sizeof(CommandHeader)  == 23);
 
 static_assert(sizeof(PdoOutputs) == kPdoBytes, "RxPDO must be 256 bytes");
 static_assert(sizeof(PdoInputs)  == kPdoBytes, "TxPDO must be 256 bytes");
+
+static_assert(offsetof(PdoInputs, gimbal_feedback) == kGimbalFeedbackOffset);
+static_assert(offsetof(PdoOutputs, gimbal_command) == kGimbalCommandOffset);
 
 } // namespace instance::ecat

@@ -52,14 +52,24 @@ struct ImuFeedback
 };
 
 /**
- * @brief TxPDO DJI 电机反馈（每槽 12 B）
+ * @brief TxPDO DJI 电机反馈（每槽 9 B）
  */
 struct DjiMotorFeedback
 {
-    uint16_t id;                       // 槽位号 0..3
-    uint16_t status;                   // bit0 在线；bit1 故障
+    bool     status;                   // true = 在线（槽位 = 数组下标）
     float    omega;                    // 轮角速度 rad/s
     float    current;                  // 实际电流 A
+};
+
+/**
+ * @brief TxPDO 达妙电机反馈（每槽 13 B）
+ */
+struct GimbalFeedback
+{
+    uint8_t  status;                   // 0=未上电（无反馈）；1=失能；2=使能；3=错误
+    float    position;                 // 输出轴角度 rad
+    float    omega;                    // 输出轴角速度 rad/s
+    float    torque;                   // 实际力矩 N·m
 };
 
 #pragma pack(pop)
@@ -67,9 +77,11 @@ struct DjiMotorFeedback
 static_assert(sizeof(float) == 4);
 static_assert(sizeof(RemoteFeedback) == 28);
 static_assert(sizeof(ImuFeedback) == 50);
-static_assert(sizeof(DjiMotorFeedback) == 12);
+static_assert(sizeof(DjiMotorFeedback) == 9);
+static_assert(sizeof(GimbalFeedback) == 13);
 static_assert(std::is_trivially_copyable_v<RemoteFeedback>);
 static_assert(std::is_trivially_copyable_v<ImuFeedback>);
 static_assert(std::is_trivially_copyable_v<DjiMotorFeedback>);
+static_assert(std::is_trivially_copyable_v<GimbalFeedback>);
 
 } // namespace topic::ecat_tx_pdo

@@ -21,3 +21,15 @@ config DUST_MOD_DEV_CHASSIS
     select DUST_TPC_TO_CAN_TX
     help
       Assemble four C620 motors on CAN1 and expose feedback snapshots.
+
+# ============================================================================
+
+# =================              DUST_MOD_DEV_GIMBAL        ====================
+
+config DUST_MOD_DEV_GIMBAL
+    bool "Gimbal (DM motors)"
+    default n
+    select DUST_MOD_DEV_MOTOR_DM
+    help
+      Assemble four DM motors (big/small yaw, up/down pitch) on CAN0/CAN1,
+      expose feedback snapshots and send MIT torque commands.
