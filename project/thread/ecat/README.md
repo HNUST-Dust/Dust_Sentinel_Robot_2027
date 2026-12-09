@@ -11,7 +11,7 @@ Port0 使用 RTL8201F（MDIO 地址 1），Port1 关闭；SII 使用固件 Flash
 | 方向（从站视角） | 内容 |
 | --- | --- |
 | RxPDO，主站 → 下位机 | `PdoOutputs`：`CommandHeader` 48 B + 电机命令区 128 B（预留）+ DeviceOperation 32 B（预留）+ `DiagnosticRequest` 16 B + 保留 32 B |
-| TxPDO，下位机 → 主站 | `PdoInputs`：`FeedbackHeader` 40 B + `RemoteFeedback` 32 B + `ImuFeedback` 56 B + 电机反馈区 128 B（预留） |
+| TxPDO，下位机 → 主站 | `PdoInputs`：`FeedbackHeader` 24 B + `RemoteFeedback` 28 B + `ImuFeedback` 50 B + `DjiMotorFeedback[4]` 48 B + 保留 106 B |
 
 数值采用小端，float 为 IEEE 754 binary32。`pdo_layout.hpp` 用 `static_assert` 固定总长 256 与各块偏移。
 

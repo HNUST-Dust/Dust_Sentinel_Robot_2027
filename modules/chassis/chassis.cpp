@@ -16,6 +16,7 @@
 #include "Irq_handlers.h"
 #include "Init_entry.hpp"
 #include "log.hpp"
+#include "to_can_tx.hpp"
 
 namespace instance::chassis {
 
@@ -104,6 +105,40 @@ Chassis::Feedback Chassis::Read(uint8_t slot) const
     fb.flags  = (fb.age_ms < kOnlineAgeMs) ? 0x0001u : 0u;
 
     return fb;
+}
+
+/**
+ * @brief 发布一帧 0x200 电流命令
+ * @param current 四轮电流原始值，槽 0–3
+ */
+void Chassis::Publish(const int16_t (&current)[kWheelCount])
+{
+    topic::to_can_tx::Message msg {};
+
+    msg.tx_id   = kTxId;
+    msg.version = ++tx_version_;
+
+    for (uint8_t slot = 0; slot < kWheelCount; ++slot)
+    {
+        const int16_t raw = current[slot];
+
+        msg.data[slot * 2]     = static_cast<uint8_t>(static_cast<uint16_t>(raw) >> 8);
+        msg.data[slot * 2 + 1] = static_cast<uint8_t>(static_cast<uint16_t>(raw) & 0xFF);
+    }
+
+    // C620：raw ±16384 对应 ±20 A
+    {
+        const int16_t raw0 = static_cast<int16_t>((static_cast<uint16_t>(msg.data[0]) << 8) | static_cast<uint16_t>(msg.data[1]));
+        const int16_t raw1 = static_cast<int16_t>((static_cast<uint16_t>(msg.data[2]) << 8) | static_cast<uint16_t>(msg.data[3]));
+        const int16_t raw2 = static_cast<int16_t>((static_cast<uint16_t>(msg.data[4]) << 8) | static_cast<uint16_t>(msg.data[5]));
+        const int16_t raw3 = static_cast<int16_t>((static_cast<uint16_t>(msg.data[6]) << 8) | static_cast<uint16_t>(msg.data[7]));
+
+        DUST_LOG_DBG("ecat_motor", "%.2f,%.2f,%.2f,%.2f",
+                     static_cast<double>(raw0 * 20.0f / 16384.0f), static_cast<double>(raw1 * 20.0f / 16384.0f),
+                     static_cast<double>(raw2 * 20.0f / 16384.0f), static_cast<double>(raw3 * 20.0f / 16384.0f));
+    }
+
+    k_msgq_put(&user_can1_msgq, &msg, K_NO_WAIT);
 }
 
 } // namespace instance::chassis

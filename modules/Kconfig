@@ -18,5 +18,6 @@ config DUST_MOD_DEV_CHASSIS
     default n
     select DUST_COM_CAN
     select DUST_MOD_DEV_MOTOR_DJI
+    select DUST_TPC_TO_CAN_TX
     help
       Assemble four C620 motors on CAN1 and expose feedback snapshots.

@@ -7,3 +7,12 @@
 # 	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xxx/xxx.cpp)
 # 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xxx)
 # endif()
+
+if(CONFIG_DUST_TPC_ECAT_TX_PDO)
+    target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ecat_tx_pdo)
+    target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ecat_tx_pdo/ecat_tx_pdo.cpp)
+endif()
+
+if(CONFIG_DUST_TPC_ECAT_RX_PDO)
+    target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ecat_rx_pdo)
+endif()

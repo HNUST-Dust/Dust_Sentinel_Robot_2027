@@ -8,3 +8,15 @@
 #     default n
 #     help
 #       XXX 说明。
+
+config DUST_TPC_ECAT_TX_PDO
+    bool "EtherCAT TxPDO feedback layout"
+    default n
+    help
+      EtherCAT TxPDO wire-format structs and offsets.
+
+config DUST_TPC_ECAT_RX_PDO
+    bool "EtherCAT RxPDO command layout"
+    default n
+    help
+      EtherCAT RxPDO wire-format structs and offsets.
