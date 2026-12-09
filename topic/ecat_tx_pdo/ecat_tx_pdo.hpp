@@ -60,8 +60,6 @@ struct DjiMotorFeedback
     uint16_t status;                   // bit0 在线；bit1 故障
     float    omega;                    // 轮角速度 rad/s
     float    current;                  // 实际电流 A
-
-    void Fill(uint16_t slot, uint16_t status, float omega, float current);   // 按槽位填原始值
 };
 
 #pragma pack(pop)

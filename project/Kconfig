@@ -93,10 +93,13 @@ config TRD_ECAT
 # =================               TRD_TEST                ====================
 
 config TRD_TEST
-    bool "IMU attitude diagnosis"
+    bool "DM motor test"
     default n
+    select DUST_MOD_DEV_MOTOR_DM
+    select DUST_CTL_TIMER
     help
-      Enable IMU raw and attitude debug output for drift diagnosis.
+      Init a DM motor on CAN0 (id 0x02, master 0x12) and send an enable
+      command every 1 s, logging feedback frames.
 
 # ============================================================================
 

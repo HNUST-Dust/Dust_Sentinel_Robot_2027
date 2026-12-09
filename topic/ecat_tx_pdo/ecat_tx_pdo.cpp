@@ -71,19 +71,4 @@ void ImuFeedback::Fill(const ::topic::imu_to::Message& msg)
     flags = (msg.version != 0) ? 1u : 0u;
 }
 
-/**
- * @brief 填充单个槽位的 DJI 电机反馈
- * @param slot    槽位号 0..3
- * @param status  状态位
- * @param omega   轮角速度 rad/s
- * @param current 实际电流 A
- */
-void DjiMotorFeedback::Fill(uint16_t slot, uint16_t status, float omega, float current)
-{
-    this->id      = slot;
-    this->status  = status;
-    this->omega   = omega;
-    this->current = current;
-}
-
 } // namespace topic::ecat_tx_pdo

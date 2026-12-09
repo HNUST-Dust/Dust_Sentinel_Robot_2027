@@ -122,12 +122,17 @@ static void FillInputs(PdoInputs& inputs)
     inputs.remote.Fill(remote_msg_);
     inputs.imu.Fill(imu_msg_);
 
-    for (uint8_t slot = 0; slot < 4; ++slot)
-    {
-        const auto fb = instance::chassis::chassis_.Read(slot);
+    // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
+    static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");
+    static_assert(offsetof(Chassis::Feedback, id)      == offsetof(DjiMotorFeedback, id));
+    static_assert(offsetof(Chassis::Feedback, status)  == offsetof(DjiMotorFeedback, status));
+    static_assert(offsetof(Chassis::Feedback, omega)   == offsetof(DjiMotorFeedback, omega));
+    static_assert(offsetof(Chassis::Feedback, current) == offsetof(DjiMotorFeedback, current));
+    static_assert(sizeof  (Chassis::Feedback) * Chassis::kWheelCount <= sizeof(inputs.dji_motor_feedback), "too many slots");
 
-        inputs.dji_motor_feedback[slot].Fill(slot, static_cast<uint16_t>(fb.flags & 0x0001u), fb.omega, fb.effort);
-    }
+    const auto& fb = instance::chassis::chassis_.ReadAll();
+
+    std::memcpy(inputs.dji_motor_feedback, fb, sizeof(fb));
 }
 
 /**
