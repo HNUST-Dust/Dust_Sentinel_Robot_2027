@@ -35,7 +35,6 @@ struct ChassisCommand
  */
 enum class GimbalCmd : uint8_t
 {
-    None    = 0,                       // 无命令
     Normal  = 1,                       // 正常：透传该槽力矩
     Enable  = 2,                       // 使能该槽电机
     Disable = 3,                       // 失能该槽电机

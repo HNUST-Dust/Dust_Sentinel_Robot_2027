@@ -239,17 +239,21 @@ static TaskResult Task(void* context)
 
     const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
 
+    DUST_LOG_DBG("ecat_ctrl", "%d,%d,%d,%d,%d", static_cast<int>(ctrl_allowed), 
+				 static_cast<int>(outputs.gimbal_command.cmd[0]), static_cast<int>(outputs.gimbal_command.cmd[1]), 
+				 static_cast<int>(outputs.gimbal_command.cmd[2]), static_cast<int>(outputs.gimbal_command.cmd[3]));
+
     if (ctrl_allowed)
     {
+		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
+    	gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
+		gimbal_.Publish({});
     }
-
-    // 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
-    gimbal_.Publish(outputs.gimbal_command);
 
     k_mutex_lock(&pdo_mutex_, K_FOREVER);
     outputs_ = outputs;

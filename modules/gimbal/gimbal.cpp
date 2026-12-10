@@ -40,6 +40,8 @@ uint32_t NowUs()
 
 } // namespace
 
+using namespace topic;
+
 /**
  * @brief 逐槽初始化达妙电机
  * @param cfg 各槽配置（总线队列、控制/反馈 ID、本地力矩上限）
@@ -158,7 +160,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
     motor_[slot].SetTargetTorque(t);
     motor_[slot].PackCtrlFrame(frame);
 
-    topic::to_can_tx::Message msg {};
+    to_can_tx::Message msg {};
 
     msg.tx_id   = cfg_[slot].can_id;
     msg.version = ++tx_version_;
@@ -172,7 +174,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
  * @brief 按每槽命令状态下发：None 不发 / Normal 力矩 / Enable·Disable 命令帧
  * @param cmd 四槽目标力矩 + 每槽命令状态
  */
-void Gimbal::Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd)
+void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
 {
     if (!ready_) {
         return;
@@ -186,21 +188,30 @@ void Gimbal::Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd)
     {
         switch (cmd.cmd[i])
         {
-            case ::topic::ecat_rx_pdo::GimbalCmd::None:
-				PublishTorque(i, {});
-                break;                                          // 无命令：不发送
-            case ::topic::ecat_rx_pdo::GimbalCmd::Normal:
-                PublishTorque(i, cmd.torque[i]);
-                break;                                          // 正常：发力矩帧
-            case ::topic::ecat_rx_pdo::GimbalCmd::Enable:
-                SendCmd(i, DmMotor::Cmd::Enable);
-                break;                                          // 使能：发使能命令帧
-            case ::topic::ecat_rx_pdo::GimbalCmd::Disable:
-                SendCmd(i, DmMotor::Cmd::Disable);
-                break;                                          // 失能：发失能命令帧
+            case ecat_rx_pdo::GimbalCmd::Normal:
+                goto do_normal;                                 // 正常：发力矩帧
+            case ecat_rx_pdo::GimbalCmd::Enable:
+                goto do_enable;                                 // 使能：发使能命令帧
+            case ecat_rx_pdo::GimbalCmd::Disable:
+                goto do_disable;                                // 失能：发失能命令帧
             default:
-                break;                                          // 非法值：按无命令处理
+                goto do_none;                                   // 非法值：按无命令处理
         }
+
+do_normal:
+        PublishTorque(i, cmd.torque[i]);
+        continue;
+
+do_enable:
+        SendCmd(i, DmMotor::Cmd::Enable);
+        continue;
+
+do_disable:
+        SendCmd(i, DmMotor::Cmd::Disable);
+        continue;
+
+do_none:
+        continue;
     }
 }
 
