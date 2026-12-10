@@ -30,6 +30,7 @@ config DUST_MOD_DEV_GIMBAL
     bool "Gimbal (DM motors)"
     default n
     select DUST_MOD_DEV_MOTOR_DM
+    select DUST_MATH_ANGLE
     help
       Assemble four DM motors (big/small yaw, up/down pitch) on CAN0/CAN1,
       expose feedback snapshots and send MIT torque commands.

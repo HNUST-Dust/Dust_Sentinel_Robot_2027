@@ -20,6 +20,7 @@
 #include "log.hpp"
 #include "to_can_tx.hpp"
 #include "ecat_rx_pdo.hpp"
+#include "angle.hpp"
 
 namespace instance::gimbal {
 
@@ -119,7 +120,7 @@ const Gimbal::Feedback (&Gimbal::ReadAll())[Gimbal::kCount]
         }
 
         fb_[i].status   = state;
-        fb_[i].position = snap.radian;
+        fb_[i].position = alg::math::WrapRad(snap.radian);
         fb_[i].omega    = snap.omega;
         fb_[i].torque   = snap.torque;
     }
