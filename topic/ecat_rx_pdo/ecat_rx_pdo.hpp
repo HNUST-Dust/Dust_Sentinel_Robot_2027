@@ -27,7 +27,7 @@ using namespace instance;
  */
 struct ChassisCommand
 {
-    int16_t current[chassis::Chassis::kWheelCount];   // 四轮目标电流原始值，槽 0–3 ↔ CAN 0x201–0x204
+    int16_t current[chassis::Chassis::kCount];   // 四轮目标电流原始值，槽 0–3 ↔ CAN 0x201–0x204
 };
 
 /**
@@ -35,7 +35,7 @@ struct ChassisCommand
  */
 enum class GimbalCmd : uint8_t
 {
-    Normal  = 1,                       // 正常：透传该槽力矩
+    Normal  = 1,                       // 正常透传该槽力矩
     Enable  = 2,                       // 使能该槽电机
     Disable = 3,                       // 失能该槽电机
 };

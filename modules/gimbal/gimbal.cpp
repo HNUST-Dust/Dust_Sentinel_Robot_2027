@@ -19,15 +19,13 @@
 #include "Init_entry.hpp"
 #include "log.hpp"
 #include "to_can_tx.hpp"
+#include "ecat_rx_pdo.hpp"
 
 namespace instance::gimbal {
 
 namespace {
 
 constexpr uint32_t kOnlineAgeMs = 100;      // 在线判定阈值 ms
-
-constexpr float kPmax = 12.5f;
-constexpr float kVmax = 30.0f;
 
 /**
  * @brief 当前 MCU 本地时刻（µs，32 位）
@@ -49,6 +47,10 @@ using namespace topic;
  */
 bool Gimbal::Init(const SlotConfig (&cfg)[kCount])
 {
+	constexpr float kPmax = 12.5f;
+	constexpr float kVmax = 30.0f;
+	constexpr float kTmax = 10.0f;
+
     for (uint8_t i = 0; i < kCount; ++i)
     {
         if (cfg[i].tx_queue == nullptr) {
@@ -67,7 +69,7 @@ bool Gimbal::Init(const SlotConfig (&cfg)[kCount])
             .kd            = 0.0f,
             .PMAX          = kPmax,
             .VMAX          = kVmax,
-            .TMAX          = cfg[i].tmax,
+            .TMAX          = kTmax,
         };
 
         motor_[i].Init(m);
@@ -153,7 +155,8 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
         t = 0.0f;
     }
 
-    t = std::clamp(t, -cfg_[slot].tmax, cfg_[slot].tmax);
+	constexpr float kTmax = 10.0f;
+    t = std::clamp(t, -kTmax, kTmax);
 
     uint8_t frame[8] {};
 
@@ -189,29 +192,17 @@ void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
         switch (cmd.cmd[i])
         {
             case ecat_rx_pdo::GimbalCmd::Normal:
-                goto do_normal;                                 // 正常：发力矩帧
+                PublishTorque(i, cmd.torque[i]);
+                break;                                          // 正常：发力矩帧
             case ecat_rx_pdo::GimbalCmd::Enable:
-                goto do_enable;                                 // 使能：发使能命令帧
+                SendCmd(i, DmMotor::Cmd::Enable);
+                break;                                          // 使能：发使能命令帧
             case ecat_rx_pdo::GimbalCmd::Disable:
-                goto do_disable;                                // 失能：发失能命令帧
+                SendCmd(i, DmMotor::Cmd::Disable);
+                break;                                          // 失能：发失能命令帧
             default:
-                goto do_none;                                   // 非法值：按无命令处理
+                break;                                          // 非法值：按无命令处理
         }
-
-do_normal:
-        PublishTorque(i, cmd.torque[i]);
-        continue;
-
-do_enable:
-        SendCmd(i, DmMotor::Cmd::Enable);
-        continue;
-
-do_disable:
-        SendCmd(i, DmMotor::Cmd::Disable);
-        continue;
-
-do_none:
-        continue;
     }
 }
 
@@ -251,10 +242,10 @@ namespace {
 bool gimbal_init()
 {
     const instance::gimbal::Gimbal::SlotConfig cfg[] {
-        { &user_can1_msgq, 0x01, 10.0f },     // 槽 0：大 yaw（CAN1）
-        { &user_can0_msgq, 0x03, 10.0f },     // 槽 1：小 yaw（CAN0）
-        { &user_can0_msgq, 0x04, 10.0f },     // 槽 2：上 pitch（CAN0）
-        { &user_can0_msgq, 0x02, 10.0f },     // 槽 3：下 pitch（CAN0）
+        { &user_can1_msgq, 0x01 },     		// 槽 0：大 yaw（CAN1）
+        { &user_can0_msgq, 0x03 },     		// 槽 1：小 yaw（CAN0）
+        { &user_can0_msgq, 0x04 },     		// 槽 2：上 pitch（CAN0）
+        { &user_can0_msgq, 0x02 },     		// 槽 3：下 pitch（CAN0）
     };
 
     return instance::gimbal::gimbal_.Init(cfg);

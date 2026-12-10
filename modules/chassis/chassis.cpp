@@ -34,7 +34,7 @@ constexpr float kWheelRadius = 0.285f;              // 轮半径 m
  */
 bool Chassis::Init()
 {
-    DjiGroup<DjiC620, kWheelCount>::Config cfg {};
+    DjiGroup<DjiC620, kCount>::Config cfg {};
 
     cfg.rx_id_base    = kRxIdBase;
     cfg.tx_queue      = &user_can1_msgq;
@@ -58,16 +58,16 @@ bool Chassis::Init()
  */
 Chassis::Feedback Chassis::Read(uint8_t slot) const
 {
-    return (slot < kWheelCount) ? fb_[slot] : Feedback {};
+    return (slot < kCount) ? fb_[slot] : Feedback {};
 }
 
 /**
  * @brief 维护并按 PDO 布局返回整组快照
  * @return 四槽快照数组的引用
  */
-const Chassis::Feedback (&Chassis::ReadAll())[Chassis::kWheelCount]
+const Chassis::Feedback (&Chassis::ReadAll())[Chassis::kCount]
 {
-    for (uint8_t slot = 0; slot < kWheelCount; ++slot)
+    for (uint8_t slot = 0; slot < kCount; ++slot)
     {
         const auto snap = motors_.Read(slot);
 
@@ -112,7 +112,7 @@ void Chassis::OnRx(uint8_t slot, uint8_t* data)
  * @brief 发布一帧 0x200 电流命令
  * @param current 四轮电流原始值，槽 0–3
  */
-void Chassis::Publish(const int16_t (&current)[kWheelCount])
+void Chassis::Publish(const int16_t (&current)[kCount])
 {
     motors_.PublishRaw(current);
 

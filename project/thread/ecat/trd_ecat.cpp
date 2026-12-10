@@ -66,20 +66,15 @@ using namespace instance::gimbal;
 
 using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
-static_assert(Slave::Profile::kRxBytes == 256);
-static_assert(Slave::Profile::kTxBytes == 256);
-
 static constexpr uint32_t kCommandTimeoutMs = 50;     // 上位机停更超时 ms；超过即断开并失能
 
 static Thread<4096> thread_  {};
 static Slave        slave_   {};
 
-static uint32_t boot_id_          = 0;                // 本次上电标识
-static uint32_t feedback_seq_     = 0;                // 回传帧序号
-static uint32_t last_sm2_count_   = 0;                // 最近一次 SM2 收帧计数
-static uint32_t last_command_ms_  = 0;                // 最近一次有效命令时间 ms
-static uint16_t accepted_session_ = 0;                // 当前接纳的主机会话
-static uint32_t last_rx_us_       = 0;                // 最近一次收到下行帧的时刻
+static uint32_t feedback_seq_    = 0;                 // 回传帧序号
+static uint32_t last_sm2_count_  = 0;                 // 最近一次 SM2 收帧计数
+static uint32_t last_command_ms_ = 0;                 // 最近一次有效命令时间 ms
+static uint32_t last_rx_us_      = 0;                 // 最近一次收到下行帧的时刻
 
 static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数据
 static topic::imu_to::Message    imu_msg_    {};      // 最近一帧 IMU 数据
@@ -119,7 +114,9 @@ static void FillInputs(PdoInputs& inputs)
 {
     inputs = {};
 
-    FILL_FEEDBACK_HEADER(inputs.header, boot_id_, ++feedback_seq_, accepted_session_, NowUs());
+    inputs.header.magic        = kFeedbackMagic;
+    inputs.header.feedback_seq = ++feedback_seq_;
+    inputs.header.mcu_tick_us  = NowUs();
 
     inputs.remote.Fill(remote_msg_);
     inputs.imu.Fill(imu_msg_);
@@ -129,11 +126,11 @@ static void FillInputs(PdoInputs& inputs)
     static_assert(offsetof(Chassis::Feedback, status)  == offsetof(DjiMotorFeedback, status));
     static_assert(offsetof(Chassis::Feedback, omega)   == offsetof(DjiMotorFeedback, omega));
     static_assert(offsetof(Chassis::Feedback, current) == offsetof(DjiMotorFeedback, current));
-    static_assert(sizeof  (Chassis::Feedback) * Chassis::kWheelCount <= sizeof(inputs.dji_motor_feedback), "too many slots");
+    static_assert(sizeof  (Chassis::Feedback) * Chassis::kCount <= sizeof(inputs.dji_feedback), "too many slots");
 
     const auto& fb = instance::chassis::chassis_.ReadAll();
 
-    std::memcpy(inputs.dji_motor_feedback, fb, sizeof(fb));
+    std::memcpy(inputs.dji_feedback, fb, sizeof(fb));
 
     DUST_LOG_DBG("chassis", "%f,%f,%f,%f,%d,%d,%d,%d",
                  static_cast<double>(fb[0].current), static_cast<double>(fb[1].current),
@@ -148,7 +145,7 @@ static void FillInputs(PdoInputs& inputs)
     static_assert(offsetof(Gimbal::Feedback, position) == offsetof(GimbalFeedback, position));
     static_assert(offsetof(Gimbal::Feedback, omega)    == offsetof(GimbalFeedback, omega));
     static_assert(offsetof(Gimbal::Feedback, torque)   == offsetof(GimbalFeedback, torque));
-    static_assert(sizeof(Gimbal::Feedback) * kGimbalCount <= sizeof(inputs.gimbal_feedback), "too many dm slots");
+    static_assert(sizeof  (Gimbal::Feedback) * kGimbalCount <= sizeof(inputs.gimbal_feedback), "too many dm slots");
 
     const auto& gimbal_fb = gimbal_.ReadAll();
 
@@ -191,18 +188,13 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
         DUST_LOG_DBG("ecat_rx_dt", "%d,%d", static_cast<int>(dt_us), static_cast<int>(frames));
 
         if (operational) {
-            accepted_session_ = header.host_session;
-            last_command_ms_  = k_uptime_get_32();
+            last_command_ms_ = k_uptime_get_32();
         }
     }
 
     const bool alive = operational && (k_uptime_get_32() - last_command_ms_ < kCommandTimeoutMs);
 
-    if (!alive) {
-        accepted_session_ = 0;
-    }
-
-    DUST_LOG_DBG("ecat_cmd", "%d,%d,%d", static_cast<int>(accepted_session_), static_cast<int>(feedback_seq_), static_cast<int>(accepted_session_ != 0));
+    DUST_LOG_DBG("ecat_cmd", "%d,%d", static_cast<int>(alive), static_cast<int>(feedback_seq_));
 
     return alive && header.flags;
 }
@@ -274,8 +266,6 @@ static bool thread_init()
 
     // 按真实 ESC 端口排列；MDIO 地址由本项目 overlay 的 <1> 提供。
     static ::EcatPhy* const phys[] { &phy0_, nullptr };
-
-    boot_id_ = k_cycle_get_32();
 
     if (!slave_.Init(&esc_, phys)) {
         DUST_LOG_ERR("ecat: init failed");

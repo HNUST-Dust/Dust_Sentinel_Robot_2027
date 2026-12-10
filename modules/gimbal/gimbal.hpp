@@ -47,7 +47,6 @@ public:
     {
         k_msgq*  tx_queue  = nullptr;   // 控制帧发送队列
         uint16_t can_id    = 0;         // 控制帧 ID
-        float    tmax      = 10.0f;     // 本地力矩上限 N·m
     };
 
 #pragma pack(push, 1)
@@ -63,15 +62,15 @@ public:
     };
 #pragma pack(pop)
 
-    bool Init(const SlotConfig (&cfg)[kCount]);              // 逐槽初始化
-    const Feedback (&ReadAll())[kCount];                     // 维护整组快照并返回
-    uint16_t AgeMs(uint8_t slot) const;                      // 距该槽最近一次反馈的 ms
-    void OnRx(uint8_t slot, uint8_t* data);                  // CAN 接收（ISR 上下文）
-    void Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd);  // 按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令
-    void SendCmd(uint8_t slot, DmMotor::Cmd cmd);            // 按槽发送使能/失能等命令帧
+    bool Init(const SlotConfig (&cfg)[kCount]);              		// 逐槽初始化
+    const Feedback (&ReadAll())[kCount];                     		// 维护整组快照并返回
+    uint16_t AgeMs(uint8_t slot) const;                      		// 距该槽最近一次反馈的 ms
+    void OnRx(uint8_t slot, uint8_t* data);                  		// CAN 接收（ISR 上下文）
+    void Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd);  	// 按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令
+    void SendCmd(uint8_t slot, DmMotor::Cmd cmd);            		// 按槽发送使能/失能等命令帧
 
 private:
-    void PublishTorque(uint8_t slot, float torque);          // 单槽力矩帧（限幅 + MIT）
+    void PublishTorque(uint8_t slot, float torque);         		 // 单槽力矩帧（限幅 + MIT）
     DmMotor    motor_[kCount] {};
     SlotConfig cfg_[kCount] {};
     Feedback   fb_[kCount] {};
@@ -80,6 +79,6 @@ private:
     bool       ready_ = false;
 };
 
-inline Gimbal gimbal_;                                 		// 模块唯一实例
+inline Gimbal gimbal_;                                 				// 模块唯一实例
 
 } // namespace instance::gimbal
