@@ -83,6 +83,7 @@ static void SendPending(CanTxChannel& channel, std::size_t index)
 
 		if (!channel.can.Send(&tx, K_MSEC(1))) {
 			DUST_LOG_ERR("%s tx fail id=0x%x", channel.name, static_cast<unsigned>(tx.id));
+			channel.can.Recover();                          // bus-off 则 stop+start 恢复
 		}
 	}
 }

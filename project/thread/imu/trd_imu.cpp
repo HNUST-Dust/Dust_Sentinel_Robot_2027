@@ -20,8 +20,8 @@ static ::imu::ImuManager imu_ {};
 
 // 本颗 IMU 的静态零偏（gyro rad/s，accel m/s^2）
 static constexpr ImuOffsetData kOffset {
-    {  0.009880f,  0.011681f, -0.009188f },
-    { -0.052499f,  0.056969f,  1.115934f }
+     { 0.010141f,   0.012501f,  -0.008011f },
+    {  0.064500f,   0.033812f,   1.036280f }
 };
 
 // 姿态 EKF 参数

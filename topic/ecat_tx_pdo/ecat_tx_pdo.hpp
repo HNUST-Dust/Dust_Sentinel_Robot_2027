@@ -43,6 +43,8 @@ struct ImuFeedback
 {
     uint32_t source_seq;               // IMU 姿态帧序号，每解算一帧自增
     uint32_t sample_tick_us;           // 该帧采样时刻，MCU 本地 µs
+    float    yaw;                      // 偏航角 rad
+    float    pitch;                    // 俯仰角 rad
     float    quaternion[4];            // 姿态四元数 w, x, y, z
     float    gyro[3];                  // 角速度，rad/s
     float    accel[3];                 // 加速度，m/s²
@@ -76,7 +78,7 @@ struct GimbalFeedback
 
 static_assert(sizeof(float) == 4);
 static_assert(sizeof(RemoteFeedback) == 28);
-static_assert(sizeof(ImuFeedback) == 50);
+static_assert(sizeof(ImuFeedback) == 58);
 static_assert(sizeof(DjiMotorFeedback) == 9);
 static_assert(sizeof(GimbalFeedback) == 13);
 static_assert(std::is_trivially_copyable_v<RemoteFeedback>);

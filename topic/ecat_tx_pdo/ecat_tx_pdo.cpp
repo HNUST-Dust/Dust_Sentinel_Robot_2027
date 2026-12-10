@@ -12,6 +12,8 @@
 #include <cstring>
 
 #include "ecat_tx_pdo.hpp"
+#include "angle.hpp"
+#include "log.hpp"
 
 namespace topic::ecat_tx_pdo {
 
@@ -64,11 +66,16 @@ void ImuFeedback::Fill(const ::topic::imu_to::Message& msg)
     source_seq     = msg.version;
     sample_tick_us = msg.sample_us;
 
+    yaw            = alg::math::WrapDeg(msg.yaw);
+    pitch          = alg::math::WrapDeg(msg.pitch);
+
     std::memcpy(quaternion, msg.quaternion, sizeof(quaternion));
     std::memcpy(gyro,       msg.gyro,       sizeof(gyro));
     std::memcpy(accel,      msg.accel,      sizeof(accel));
-
+	
     flags = (msg.version != 0) ? 1u : 0u;
+
+    DUST_LOG_DBG("ecat_imu", "%f,%f", static_cast<double>(yaw), static_cast<double>(pitch));
 }
 
 } // namespace topic::ecat_tx_pdo
