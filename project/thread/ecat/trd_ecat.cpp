@@ -21,7 +21,7 @@
 #include "log.hpp"
 #include "thread.hpp"
 #include "remote_to.hpp"
-#include "imu_to.hpp"
+#include "imu_raw.hpp"
 #include "chassis.hpp"
 
 namespace instance::ecat {
@@ -77,7 +77,6 @@ static uint32_t last_command_ms_ = 0;                 // 最近一次有效命�
 static uint32_t last_rx_us_      = 0;                 // 最近一次收到下行帧的时刻
 
 static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数据
-static topic::imu_to::Message    imu_msg_    {};      // 最近一帧 IMU 数据
 
 /**
  * @brief 读取当前 MCU 本地时刻（µs，32 位）
@@ -89,7 +88,7 @@ static uint32_t NowUs()
 }
 
 /**
- * @brief 从 zbus 取遥控与 IMU 的最新消息
+ * @brief 从 zbus 取遥控的最新消息
  */
 static void ReadTopics()
 {
@@ -97,12 +96,6 @@ static void ReadTopics()
 
     if (zbus_chan_read(&pub_remote_to, &remote, K_NO_WAIT) == 0) {
         remote_msg_ = remote;
-    }
-
-    topic::imu_to::Message imu {};
-
-    if (zbus_chan_read(&pub_imu_to, &imu, K_NO_WAIT) == 0) {
-        imu_msg_ = imu;
     }
 }
 
@@ -119,7 +112,28 @@ static void FillInputs(PdoInputs& inputs)
     inputs.header.mcu_tick_us  = NowUs();
 
     inputs.remote.Fill(remote_msg_);
-    inputs.imu.Fill(imu_msg_);
+
+    DUST_LOG_DBG("ecat_remote", "%d,%d,%f,%f,%f,%f,%d,%d",
+                 static_cast<int>(inputs.remote.source_seq), static_cast<int>(inputs.remote.sample_tick_us),
+                 static_cast<double>(inputs.remote.axis[0]), static_cast<double>(inputs.remote.axis[1]),
+                 static_cast<double>(inputs.remote.axis[2]), static_cast<double>(inputs.remote.axis[3]),
+                 static_cast<int>(inputs.remote.controls), static_cast<int>(inputs.remote.status));
+
+    // IMU 快照与 PDO 块同布局，整块复制
+    static_assert(sizeof(instance::imu::Snapshot) == sizeof(ImuFeedback), "imu slot layout mismatch");
+    static_assert(offsetof(instance::imu::Snapshot, tick_us) == offsetof(ImuFeedback, sample_tick_us));
+    static_assert(offsetof(instance::imu::Snapshot, seq)     == offsetof(ImuFeedback, source_seq));
+    static_assert(offsetof(instance::imu::Snapshot, gyro)    == offsetof(ImuFeedback, gyro));
+    static_assert(offsetof(instance::imu::Snapshot, accel)   == offsetof(ImuFeedback, accel));
+
+    std::memcpy(&inputs.imu, &instance::imu::imu_.ReadAll(), sizeof(inputs.imu));
+
+    DUST_LOG_DBG("ecat_imu", "%d,%d,%f,%f,%f,%f,%f,%f",
+                 static_cast<int>(inputs.imu.source_seq), static_cast<int>(inputs.imu.sample_tick_us),
+                 static_cast<double>(inputs.imu.gyro[0]), static_cast<double>(inputs.imu.gyro[1]),
+                 static_cast<double>(inputs.imu.gyro[2]),
+                 static_cast<double>(inputs.imu.accel[0]), static_cast<double>(inputs.imu.accel[1]),
+                 static_cast<double>(inputs.imu.accel[2]));
 
     // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
     static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");

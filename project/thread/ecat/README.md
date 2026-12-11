@@ -5,20 +5,20 @@ Port0 使用 RTL8201F（MDIO 地址 1），Port1 关闭；SII 使用固件 Flash
 
 ## PDO
 
-两方向各 **256 字节**，布局定义见 `pdo_layout.hpp`；遥控/IMU 逐字段填充，底盘与达妙电机反馈块按同布局整块复制。
+两方向各 **256 字节**，布局定义见 `pdo_layout.hpp`；遥控逐字段填充，IMU、底盘与达妙电机反馈块按同布局整块复制。
 协议说明（给主站看）：`doc/上位机PDO协议说明-2026-12-08.md`。
 
 | 方向（从站视角） | 内容 |
 | --- | --- |
 | RxPDO，主站 → 下位机 | `PdoOutputs`：`CommandHeader` 23 B + `ChassisCommand` 8 B + `GimbalCommand` 20 B（四槽力矩 + 每槽 cmd）+ 保留 205 B |
-| TxPDO，下位机 → 主站 | `PdoInputs`：`FeedbackHeader` 24 B + `RemoteFeedback` 28 B + `ImuFeedback` 50 B + `DjiMotorFeedback[4]` 36 B + `GimbalFeedback[4]` 52 B + 保留 66 B |
+| TxPDO，下位机 → 主站 | `PdoInputs`：`FeedbackHeader` 12 B + `RemoteFeedback` 28 B + `ImuFeedback` 32 B + `DjiMotorFeedback[4]` 36 B + `GimbalFeedback[4]` 52 B + 保留 96 B |
 
 数值采用小端，float 为 IEEE 754 binary32。`pdo_layout.hpp` 用 `static_assert` 固定总长 256 与各块偏移。
 
 ## 本版能力
 
 - TxPDO 回传 remote 与 IMU 的最新快照，均带 `source_seq` 与采样时刻 `sample_tick_us`。
-- remote/IMU 通过 `zbus_chan_read(K_NO_WAIT)` 每拍取一次，取不到保留上一帧。
+- remote 通过 `zbus_chan_read(K_NO_WAIT)` 每拍取一次，取不到保留上一帧；IMU 由 `modules/imu` 的 1 ms 采样线程维护快照，`FillInputs` 直接 `memcpy`，不再走 zbus。
 - RxPDO 只做帧级校验：`magic`、`byte_length==256`、`slot_map_version`、`mcu_boot_id_echo`、OP 状态。
 - 校验通过后记录 `accepted_host_session` 与 `command_seq`；掉 OP 或 100 ms 无新帧清除会话。
 - **不驱动任何外设**：DeviceOperation、DiagnosticRequest 本版均不执行。

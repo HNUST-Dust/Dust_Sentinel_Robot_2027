@@ -34,3 +34,15 @@ config DUST_MOD_DEV_GIMBAL
     help
       Assemble four DM motors (big/small yaw, up/down pitch) on CAN0/CAN1,
       expose feedback snapshots and send MIT torque commands.
+
+# ============================================================================
+
+# =================              DUST_MOD_DEV_IMU_RAW       ====================
+
+config DUST_MOD_DEV_IMU_RAW
+    bool "IMU raw source for ECAT"
+    default n
+    select DUST_MOD_DEV_IMU
+    select DUST_MOD_DEV_IMU_ICM42688P
+    help
+      Read accel/gyro from ICM42688P and expose a snapshot for EtherCAT.

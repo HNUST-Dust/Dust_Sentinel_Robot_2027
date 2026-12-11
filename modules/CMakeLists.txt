@@ -25,3 +25,8 @@ if(CONFIG_DUST_MOD_DEV_GIMBAL)
 	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal/gimbal.cpp)
 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal)
 endif()
+
+if(CONFIG_DUST_MOD_DEV_IMU_RAW)
+	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/imu/imu_raw.cpp)
+	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/imu)
+endif()
