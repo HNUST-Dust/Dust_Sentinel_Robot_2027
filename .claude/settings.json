@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(echo \"fetch_exit=$?\")",
+      "Bash(GIT_TERMINAL_PROMPT=0 timeout 40 git -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 ls-remote --heads https://github.com/qingyu0310/Dust_Sentinel_Robot.git)",
+      "Bash(timeout 30 curl -x http://127.0.0.1:7897 -sS -o /dev/null -w \"%{http_code}\\\\n\" https://github.com)",
+      "Bash(timeout 20 ssh -T -o ConnectTimeout=10 -o BatchMode=yes git@github.com)",
+      "Bash(GIT_TERMINAL_PROMPT=0 timeout 40 git -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl ls-remote --heads https://github.com/qingyu0310/Dust_Sentinel_Robot.git)",
+      "Bash(echo \"push_exit=$?\")",
+      "Bash(git log *)",
+      "Bash(timeout 30 curl -x http://127.0.0.1:7897 -sS -o /dev/null -w \"gitee=%{http_code}\\\\n\" https://gitee.com/kit-miao/motor-firmware)",
+      "Bash(timeout 30 curl -x http://127.0.0.1:7897 -sS \"https://gitee.com/api/v5/repos/kit-miao/motor-firmware\")",
+      "Bash(timeout 30 curl -x http://127.0.0.1:7897 -sS \"https://gitee.com/api/v5/users/kit-miao/repos?per_page=50\")",
+      "Bash(wc -l *.cpp *.hpp)",
+      "Bash(grep -rn \"add_subdirectory\\\\|\\\\${APP_MODULES}\\\\|APP_MODULES\" e:/Zephyr/projects/sentinel/CMakeLists.txt e:/Zephyr/projects/sentinel/project/CMakeLists.txt)",
+      "Bash(SDK_GLUE_DIR=\"E:/Zephyr_HPMicro/sdk_glue\" /e/Zephyr/.venv/Scripts/west build -b hpm5e31gn1)"
+    ],
+    "additionalDirectories": [
+      "e:\\Zephyr\\zephyr_user\\framework\\modules\\motors\\dji",
+      "e:\\Zephyr\\zephyr_user\\framework\\drivers\\communication\\can"
+    ]
+  }
+}

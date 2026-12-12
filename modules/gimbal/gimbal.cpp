@@ -17,7 +17,6 @@
 #include "gimbal.hpp"
 #include "Irq_handlers.h"
 #include "Init_entry.hpp"
-#include "log.hpp"
 #include "to_can_tx.hpp"
 #include "ecat_rx_pdo.hpp"
 #include "angle.hpp"
@@ -183,10 +182,6 @@ void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
     if (!ready_) {
         return;
     }
-
-    DUST_LOG_DBG("gimbal_cmd", "%d,%d,%d,%d",
-                 static_cast<int>(cmd.cmd[0]), static_cast<int>(cmd.cmd[1]),
-                 static_cast<int>(cmd.cmd[2]), static_cast<int>(cmd.cmd[3]));
 
     for (uint8_t i = 0; i < kCount; ++i)
     {

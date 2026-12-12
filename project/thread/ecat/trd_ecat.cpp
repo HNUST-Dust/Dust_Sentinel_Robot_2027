@@ -68,13 +68,14 @@ using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
 static constexpr uint32_t kCommandTimeoutMs = 50;     // 上位机停更超时 ms；超过即断开并失能
 
-static Thread<4096> thread_  {};
-static Slave        slave_   {};
+static Thread<4096> thread_     {};
+static Slave        slave_      {};
+static k_timer      tick_timer_ {};
+static k_sem        tick_sem_   {};
 
 static uint32_t feedback_seq_    = 0;                 // 回传帧序号
 static uint32_t last_sm2_count_  = 0;                 // 最近一次 SM2 收帧计数
 static uint32_t last_command_ms_ = 0;                 // 最近一次有效命令时间 ms
-static uint32_t last_rx_us_      = 0;                 // 最近一次收到下行帧的时刻
 
 static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数据
 
@@ -113,12 +114,6 @@ static void FillInputs(PdoInputs& inputs)
 
     inputs.remote.Fill(remote_msg_);
 
-    DUST_LOG_DBG("ecat_remote", "%d,%d,%f,%f,%f,%f,%d,%d",
-                 static_cast<int>(inputs.remote.source_seq), static_cast<int>(inputs.remote.sample_tick_us),
-                 static_cast<double>(inputs.remote.axis[0]), static_cast<double>(inputs.remote.axis[1]),
-                 static_cast<double>(inputs.remote.axis[2]), static_cast<double>(inputs.remote.axis[3]),
-                 static_cast<int>(inputs.remote.controls), static_cast<int>(inputs.remote.status));
-
     // IMU 快照与 PDO 块同布局，整块复制
     static_assert(sizeof(instance::imu::Snapshot) == sizeof(ImuFeedback), "imu slot layout mismatch");
     static_assert(offsetof(instance::imu::Snapshot, tick_us) == offsetof(ImuFeedback, sample_tick_us));
@@ -126,14 +121,9 @@ static void FillInputs(PdoInputs& inputs)
     static_assert(offsetof(instance::imu::Snapshot, gyro)    == offsetof(ImuFeedback, gyro));
     static_assert(offsetof(instance::imu::Snapshot, accel)   == offsetof(ImuFeedback, accel));
 
-    std::memcpy(&inputs.imu, &instance::imu::imu_.ReadAll(), sizeof(inputs.imu));
-
-    DUST_LOG_DBG("ecat_imu", "%d,%d,%f,%f,%f,%f,%f,%f",
-                 static_cast<int>(inputs.imu.source_seq), static_cast<int>(inputs.imu.sample_tick_us),
-                 static_cast<double>(inputs.imu.gyro[0]), static_cast<double>(inputs.imu.gyro[1]),
-                 static_cast<double>(inputs.imu.gyro[2]),
-                 static_cast<double>(inputs.imu.accel[0]), static_cast<double>(inputs.imu.accel[1]),
-                 static_cast<double>(inputs.imu.accel[2]));
+    instance::imu::Snapshot imu_snap {};
+    instance::imu::imu_.ReadSnapshot(imu_snap);
+    std::memcpy(&inputs.imu, &imu_snap, sizeof(inputs.imu));
 
     // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
     static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");
@@ -145,12 +135,6 @@ static void FillInputs(PdoInputs& inputs)
     const auto& fb = instance::chassis::chassis_.ReadAll();
 
     std::memcpy(inputs.dji_feedback, fb, sizeof(fb));
-
-    DUST_LOG_DBG("chassis", "%f,%f,%f,%f,%d,%d,%d,%d",
-                 static_cast<double>(fb[0].current), static_cast<double>(fb[1].current),
-                 static_cast<double>(fb[2].current), static_cast<double>(fb[3].current),
-                 static_cast<int>(fb[0].status), static_cast<int>(fb[1].status),
-                 static_cast<int>(fb[2].status), static_cast<int>(fb[3].status));
 
     // 达妙快照与 PDO 反馈块同布局，整块复制
     static_assert(kGimbalCount == Gimbal::kCount, "dm count mismatch");
@@ -164,16 +148,6 @@ static void FillInputs(PdoInputs& inputs)
     const auto& gimbal_fb = gimbal_.ReadAll();
 
     std::memcpy(inputs.gimbal_feedback, gimbal_fb, sizeof(gimbal_fb));
-
-    DUST_LOG_DBG("gimbal_yaw", "%f,%f,%f,%f,%f,%f,%d,%d",
-                 static_cast<double>(gimbal_fb[0].position), static_cast<double>(gimbal_fb[0].omega), static_cast<double>(gimbal_fb[0].torque),
-                 static_cast<double>(gimbal_fb[1].position), static_cast<double>(gimbal_fb[1].omega), static_cast<double>(gimbal_fb[1].torque),
-                 static_cast<int>(gimbal_fb[0].status), static_cast<int>(gimbal_fb[1].status));
-
-    DUST_LOG_DBG("gimbal_pitch", "%f,%f,%f,%f,%f,%f,%d,%d",
-                 static_cast<double>(gimbal_fb[2].position), static_cast<double>(gimbal_fb[2].omega), static_cast<double>(gimbal_fb[2].torque),
-                 static_cast<double>(gimbal_fb[3].position), static_cast<double>(gimbal_fb[3].omega), static_cast<double>(gimbal_fb[3].torque),
-                 static_cast<int>(gimbal_fb[2].status), static_cast<int>(gimbal_fb[3].status));
 }
 
 /**
@@ -190,16 +164,7 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 
     if (sm2_count != last_sm2_count_)
     {
-        const uint32_t frames = sm2_count - last_sm2_count_;
-
         last_sm2_count_ = sm2_count;
-
-        const uint32_t now_us = NowUs();
-        const uint32_t dt_us  = (last_rx_us_ != 0) ? (now_us - last_rx_us_) : 0;
-
-        last_rx_us_ = now_us;
-
-        DUST_LOG_DBG("ecat_rx_dt", "%d,%d", static_cast<int>(dt_us), static_cast<int>(frames));
 
         if (operational) {
             last_command_ms_ = k_uptime_get_32();
@@ -208,9 +173,17 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 
     const bool alive = operational && (k_uptime_get_32() - last_command_ms_ < kCommandTimeoutMs);
 
-    DUST_LOG_DBG("ecat_cmd", "%d,%d", static_cast<int>(alive), static_cast<int>(feedback_seq_));
-
     return alive && header.flags;
+}
+
+/**
+ * @brief 1 ms 定时器回调，唤醒 EtherCAT 线程
+ * @param timer 定时器实例
+ */
+static void OnTick(k_timer* timer)
+{
+    (void)timer;
+    k_sem_give(&tick_sem_);
 }
 
 /**
@@ -221,6 +194,8 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 static TaskResult Task(void* context)
 {
     (void)context;
+
+    k_sem_take(&tick_sem_, K_FOREVER);
 
     PdoInputs  inputs  {};
     PdoOutputs outputs {};
@@ -245,26 +220,27 @@ static TaskResult Task(void* context)
 
     const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
 
-    DUST_LOG_DBG("ecat_ctrl", "%d,%d,%d,%d,%d", static_cast<int>(ctrl_allowed), 
-				 static_cast<int>(outputs.gimbal_command.cmd[0]), static_cast<int>(outputs.gimbal_command.cmd[1]), 
-				 static_cast<int>(outputs.gimbal_command.cmd[2]), static_cast<int>(outputs.gimbal_command.cmd[3]));
-
     if (ctrl_allowed)
     {
 		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
-    	gimbal_.Publish(outputs.gimbal_command);
+        gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
-		gimbal_.Publish({});
+        gimbal_.Publish({});
     }
 
     k_mutex_lock(&pdo_mutex_, K_FOREVER);
     outputs_ = outputs;
     inputs_  = inputs;
     k_mutex_unlock(&pdo_mutex_);
+
+    // 积压时丢弃旧节拍，等待下一拍，防止连续补跑饿死其他线程。
+    if (k_sem_count_get(&tick_sem_) > 0) {
+        k_sem_reset(&tick_sem_);
+    }
 
     return TaskResult::Continue;
 }
@@ -275,8 +251,8 @@ static TaskResult Task(void* context)
  */
 static bool thread_init()
 {
-    static ::ecat::EcatEscHpm esc_     {};
-    static ::PhyRtl8201f      phy0_    {};
+    static ::ecat::EcatEscHpm esc_  {};
+    static ::PhyRtl8201f      phy0_ {};
 
     // 按真实 ESC 端口排列；MDIO 地址由本项目 overlay 的 <1> 提供。
     static ::EcatPhy* const phys[] { &phy0_, nullptr };
@@ -295,7 +271,12 @@ static bool thread_init()
  */
 static bool thread_start()
 {
-    thread_.Start(Task, K_MSEC(1), ThreadPrio::High, nullptr, "ecat");
+    k_sem_init(&tick_sem_, 0, 1);
+    k_timer_init(&tick_timer_, OnTick, nullptr);
+    k_timer_start(&tick_timer_, K_MSEC(1), K_MSEC(1));
+
+    thread_.Start(Task, K_NO_WAIT, ThreadPrio::High, nullptr, "ecat");
+
     return true;
 }
 

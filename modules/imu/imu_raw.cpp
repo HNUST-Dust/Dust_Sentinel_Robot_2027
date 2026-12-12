@@ -65,8 +65,24 @@ bool Imu::Init()
     // flash 有校准数据则加载，顺序与 ImuManager::Init 一致
     source_.LateInit();
 
+    k_sem_init(&tick_sem_, 0, 1);
+    k_timer_init(&tick_timer_, OnTick, nullptr);
+    k_timer_user_data_set(&tick_timer_, this);
+
     ready_ = true;
     return true;
+}
+
+/**
+ * @brief 1 ms 周期定时器回调：唤醒采样线程
+ * @param timer 定时器实例
+ */
+void Imu::OnTick(k_timer* timer)
+{
+    auto* self = static_cast<Imu*>(k_timer_user_data_get(timer));
+    if (self != nullptr) {
+        k_sem_give(&self->tick_sem_);
+    }
 }
 
 /**
@@ -80,7 +96,9 @@ bool Imu::Start(ThreadPrio prio)
         return false;
     }
 
-    thread_.Start(Task, K_MSEC(1), prio, this, "imu_raw", { OnRetry });
+    k_timer_start(&tick_timer_, K_MSEC(1), K_MSEC(1));
+
+    thread_.Start(Task, K_NO_WAIT, prio, this, "imu_raw", { OnRetry });
     return true;
 }
 
@@ -104,8 +122,10 @@ TaskResult Imu::Task(void* context)
 {
     auto* self = static_cast<Imu*>(context);
 
-    if (!self->source_.Read(self->sample_)) 
-	{
+    k_sem_take(&self->tick_sem_, K_FOREVER);
+
+    if (!self->source_.Read(self->sample_))
+    {
         static uint32_t last_log_ms = 0;
         const  uint32_t now = k_uptime_get_32();
 
@@ -117,12 +137,24 @@ TaskResult Imu::Task(void* context)
         return TaskResult::Retry;
     }
 
-    self->heater_.Update(self->sample_.temp);
+    static uint32_t heater_div = 0;
+    if (++heater_div >= 10) {
+        heater_div = 0;
+        self->heater_.Update(self->sample_.temp);
+    }
 
+    const uint32_t tick_us = NowUs();
+    const unsigned int key = irq_lock();
     self->snap_.seq++;
-    self->snap_.tick_us = NowUs();
+    self->snap_.tick_us = tick_us;
     std::memcpy(self->snap_.gyro,  self->sample_.gyro,  sizeof(self->snap_.gyro));
     std::memcpy(self->snap_.accel, self->sample_.accel, sizeof(self->snap_.accel));
+    irq_unlock(key);
+
+    // 若本拍耗时超过 1 ms 导致下一拍信号量已提前就绪，清零等待下一整拍，防止 Highest 线程连续空转饿死低优先级线程
+    if (k_sem_count_get(&self->tick_sem_) > 0) {
+        k_sem_reset(&self->tick_sem_);
+    }
 
     return TaskResult::Continue;
 }
@@ -146,7 +178,7 @@ bool imu_raw_init()
  */
 bool imu_raw_start()
 {
-    return instance::imu::imu_.Start(ThreadPrio::High);
+    return instance::imu::imu_.Start(ThreadPrio::Highest);
 }
 
 } // namespace

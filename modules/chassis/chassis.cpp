@@ -115,11 +115,6 @@ void Chassis::OnRx(uint8_t slot, uint8_t* data)
 void Chassis::Publish(const int16_t (&current)[kCount])
 {
     motors_.PublishRaw(current);
-
-    // C620：raw ±16384 对应 ±20 A
-    DUST_LOG_DBG("ecat_motor", "%.2f,%.2f,%.2f,%.2f",
-                 static_cast<double>(current[0] * 20.0f / 16384.0f), static_cast<double>(current[1] * 20.0f / 16384.0f),
-                 static_cast<double>(current[2] * 20.0f / 16384.0f), static_cast<double>(current[3] * 20.0f / 16384.0f));
 }
 
 } // namespace instance::chassis
