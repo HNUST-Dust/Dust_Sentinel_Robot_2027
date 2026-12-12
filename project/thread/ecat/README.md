@@ -17,15 +17,16 @@ Port0 使用 RTL8201F（MDIO 地址 1），Port1 关闭；SII 使用固件 Flash
 
 ## 本版能力
 
-- TxPDO 回传 remote 与 IMU 的最新快照，均带 `source_seq` 与采样时刻 `sample_tick_us`。
-- remote 通过 `zbus_chan_read(K_NO_WAIT)` 每拍取一次，取不到保留上一帧；IMU 由 `modules/imu` 的 1 ms 采样线程维护快照，`FillInputs` 直接 `memcpy`，不再走 zbus。
+- ECAT 线程用 `zbus_chan_read(K_NO_WAIT)` 读取遥控，读取失败时沿用上一次结果。`FillInputs()` 准备遥控、底盘和云台反馈，先调用 `SetInputs()`，再调用 `Poll()`。
+- 协议栈每次映射 TxPDO 时，`UpdateInputs()` 从 IMU 采样线程取最近一次完整快照，随后更新帧头。映射回调可能在 PDI、同步中断或线程中执行，不读 SPI、zbus，不等待互斥锁。
+- `feedback_seq` 每次映射加一，`mcu_tick_us` 记录映射时刻。判断 IMU 是否有新采样请看 `imu.source_seq`，采样到映射的时间差按 32 位无符号数计算 `mcu_tick_us - imu.sample_tick_us`。首个有效样本前 IMU 块为零。
+- 映射次数不代表主站收帧次数或下行命令执行次数。遥控和电机反馈允许跨多次映射复用。
 - RxPDO 只做帧级校验：`magic`、`byte_length==256`、`slot_map_version`、`mcu_boot_id_echo`、OP 状态。
 - 校验通过后记录 `accepted_host_session` 与 `command_seq`；掉 OP 或 100 ms 无新帧清除会话。
 - **不驱动任何外设**：DeviceOperation、DiagnosticRequest 本版均不执行。
 - 底盘：放行时把 `ChassisCommand` 原样发到 CAN 0x200，不放行发零电流帧。
 - 达妙：放行时按槽把 `GimbalCommand.torque` 夹到本地 ±10 N·m，MIT `kp=kd=0` 1 kHz 下发；不放行时 `cmd[i] == Normal` 透传力矩、`Enable` 发使能帧、`Disable` 发失能帧、`None` 零力矩；掉线也持续发帧（达妙收帧才回反馈）。
 
-`GetOutputs()` 返回最近一次接收 PDO 快照，`GetInputs()` 返回最近一次回传 PDO 快照。
-PDO 与 PDI ISR 之间只在短暂复制期间屏蔽中断，Poll、互斥锁和计算在临界区之外。
+`GetOutputs()` 返回线程最近一次接收的 RxPDO 快照。`GetInputs()` 返回最近一次映射的 TxPDO 快照，首次映射前为全零。
 
 故障报告：`ecat fault`、`ecat fault clear`。

@@ -35,8 +35,8 @@ static constexpr uint16_t kPdoBytes       		 = 256;
 struct FeedbackHeader
 {
     uint32_t magic;                    // 固定 0x31424450（ASCII "PDB1"）
-    uint32_t feedback_seq;             // 每 1 ms 自增，溢出回绕
-    uint32_t mcu_tick_us;              // 本帧组帧时刻，MCU 本地 µs
+    uint32_t feedback_seq;             // 每次 TxPDO 输入映射 +1（自然回绕）
+    uint32_t mcu_tick_us;              // 映射时刻，读取 IMU 快照后取 MCU 本地 µs
 };
 
 /**

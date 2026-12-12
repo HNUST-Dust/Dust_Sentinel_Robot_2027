@@ -46,23 +46,24 @@ void GetOutputs(PdoOutputs& outputs)
 }
 
 /**
- * @brief 读取最近一次下位机生成的 PDO 快照
+ * @brief 读取最近一次完成输入映射的 PDO 快照
  * @param inputs 回传快照
  */
 void GetInputs(PdoInputs& inputs)
 {
-    k_mutex_lock(&pdo_mutex_, K_FOREVER);
+    const unsigned int key = irq_lock();
     inputs = inputs_;
-    k_mutex_unlock(&pdo_mutex_);
+    irq_unlock(key);
 }
 
 } // namespace instance::ecat
 
 namespace thread::ecat {
 
+using namespace instance::imu;
 using namespace instance::ecat;
-using namespace instance::chassis;
 using namespace instance::gimbal;
+using namespace instance::chassis;
 
 using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
@@ -101,29 +102,36 @@ static void ReadTopics()
 }
 
 /**
- * @brief 组装本拍 TxPDO：头 + 遥控 + IMU + 四路底盘电机反馈
- * @param inputs 待发送的 PDO
+ * @brief TxPDO 映射前刷新 IMU 和帧头，保存本次回传快照
+ * @param inputs 线程已填好遥控和电机反馈的 PDO
  */
-static void FillInputs(PdoInputs& inputs)
+static void UpdateInputs(PdoInputs& inputs)
 {
-    inputs = {};
+    // IMU 快照与 PDO 块同布局，整块复制
+    static_assert(sizeof(Snapshot) == sizeof(ImuFeedback), "imu slot layout mismatch");
+    static_assert(offsetof(Snapshot, tick_us) == offsetof(ImuFeedback, sample_tick_us));
+    static_assert(offsetof(Snapshot, seq)     == offsetof(ImuFeedback, source_seq));
+    static_assert(offsetof(Snapshot, gyro)    == offsetof(ImuFeedback, gyro));
+    static_assert(offsetof(Snapshot, accel)   == offsetof(ImuFeedback, accel));
+
+    Snapshot imu_snap {};
+    imu_.ReadSnapshot(imu_snap);
+    std::memcpy(&inputs.imu, &imu_snap, sizeof(inputs.imu));
 
     inputs.header.magic        = kFeedbackMagic;
     inputs.header.feedback_seq = ++feedback_seq_;
     inputs.header.mcu_tick_us  = NowUs();
 
+    inputs_ = inputs;
+}
+
+/**
+ * @brief 线程侧准备遥控、底盘和云台反馈
+ * @param inputs 待提交的 PDO
+ */
+static void FillInputs(PdoInputs& inputs)
+{
     inputs.remote.Fill(remote_msg_);
-
-    // IMU 快照与 PDO 块同布局，整块复制
-    static_assert(sizeof(instance::imu::Snapshot) == sizeof(ImuFeedback), "imu slot layout mismatch");
-    static_assert(offsetof(instance::imu::Snapshot, tick_us) == offsetof(ImuFeedback, sample_tick_us));
-    static_assert(offsetof(instance::imu::Snapshot, seq)     == offsetof(ImuFeedback, source_seq));
-    static_assert(offsetof(instance::imu::Snapshot, gyro)    == offsetof(ImuFeedback, gyro));
-    static_assert(offsetof(instance::imu::Snapshot, accel)   == offsetof(ImuFeedback, accel));
-
-    instance::imu::Snapshot imu_snap {};
-    instance::imu::imu_.ReadSnapshot(imu_snap);
-    std::memcpy(&inputs.imu, &imu_snap, sizeof(inputs.imu));
 
     // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
     static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");
@@ -132,7 +140,7 @@ static void FillInputs(PdoInputs& inputs)
     static_assert(offsetof(Chassis::Feedback, current) == offsetof(DjiMotorFeedback, current));
     static_assert(sizeof  (Chassis::Feedback) * Chassis::kCount <= sizeof(inputs.dji_feedback), "too many slots");
 
-    const auto& fb = instance::chassis::chassis_.ReadAll();
+    const auto& fb = chassis_.ReadAll();
 
     std::memcpy(inputs.dji_feedback, fb, sizeof(fb));
 
@@ -202,6 +210,12 @@ static TaskResult Task(void* context)
 
     ReadTopics();
     FillInputs(inputs);
+
+    // Poll 和 PDI 均可触发输入映射，先提交本拍的低频反馈。
+    const unsigned int input_key = irq_lock();
+    slave_.SetInputs(inputs);
+    irq_unlock(input_key);
+
     slave_.Poll();
 
     // 链路状态取门面轮询缓存，不再自己读 MDIO
@@ -210,7 +224,6 @@ static TaskResult Task(void* context)
     // PDO 缓冲与 PDI ISR 共用，仅在复制期间屏蔽中断。
     const unsigned int key = irq_lock();
 
-    slave_.SetInputs(inputs);
     outputs = slave_.Outputs();
 
     const uint32_t sm2_count   = slave_.Sm2Count();
@@ -234,7 +247,6 @@ static TaskResult Task(void* context)
 
     k_mutex_lock(&pdo_mutex_, K_FOREVER);
     outputs_ = outputs;
-    inputs_  = inputs;
     k_mutex_unlock(&pdo_mutex_);
 
     // 积压时丢弃旧节拍，等待下一拍，防止连续补跑饿死其他线程。
@@ -257,7 +269,7 @@ static bool thread_init()
     // 按真实 ESC 端口排列；MDIO 地址由本项目 overlay 的 <1> 提供。
     static ::EcatPhy* const phys[] { &phy0_, nullptr };
 
-    if (!slave_.Init(&esc_, phys)) {
+    if (!slave_.Init(&esc_, phys, UpdateInputs)) {
         DUST_LOG_ERR("ecat: init failed");
         return false;
     }
