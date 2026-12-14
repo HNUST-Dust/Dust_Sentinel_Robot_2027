@@ -13,15 +13,29 @@
 
 namespace dr16 {
 
+namespace {
+
+topic::remote_to::SwitchMode MapSwitch(uint8_t sw)
+{
+    switch (sw) {
+        case SWITCH_UP:   return topic::remote_to::SwitchMode::Up;
+        case SWITCH_DOWN: return topic::remote_to::SwitchMode::Down;
+        case SWITCH_MID:
+        default:          return topic::remote_to::SwitchMode::Mid;
+    }
+}
+
+} // namespace
+
 /**
- * @brief DR16 后处理：sw2 上为小陀螺，其余正常模式
+ * @brief DR16 后处理：sw1 -> start1（上关下开），sw2 -> switch1
  * @param in   协议输出
  * @param out  已被默认映射填好的业务消息
  */
 void FillOutputData(const OutputData& in, topic::remote_to::Message& out)
 {
-    out.chassis_mode = (in.sw.sw2 == SWITCH_UP) ? topic::remote_to::ChassisMode::Spin : topic::remote_to::ChassisMode::Normal;
-    out.robot_ctrl   = (in.sw.sw1 == SWITCH_UP) ? topic::remote_to::StartMode::Off 	  : topic::remote_to::StartMode::On;
+    out.start1  = (in.sw.sw1 == SWITCH_UP) ? topic::remote_to::StartMode::Off : topic::remote_to::StartMode::On;
+    out.switch1 = MapSwitch(in.sw.sw2);
 }
 
 } // namespace dr16

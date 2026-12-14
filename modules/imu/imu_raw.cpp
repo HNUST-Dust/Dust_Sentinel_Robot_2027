@@ -10,6 +10,8 @@
  */
 
 #include <cstring>
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/spi.h>
 #include <zephyr/kernel.h>
 
 #include "imu_raw.hpp"
@@ -21,6 +23,8 @@ namespace instance::imu {
 namespace {
 
 constexpr uint32_t kFailLogMs = 1000;      // 读失败日志节流
+
+const struct spi_dt_spec kImuSpi = SPI_DT_SPEC_GET(DT_ALIAS(imu_spi), SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL | SPI_MODE_CPHA);
 
 // 加热控温参数（与 trd_imu 原值一致）
 constexpr heater::Config kHeater
@@ -46,6 +50,8 @@ uint32_t NowUs()
 
 } // namespace
 
+Imu::Imu() : source_(icm42688p::Icm42688p::Builder().Spi(&kImuSpi).AccelOdr(icm42688p::Odr::Hz1600).GyroOdr(icm42688p::Odr::Hz1600).Build()) {}
+
 /**
  * @brief 初始化 ICM42688P 设备源
  * @return true=成功
@@ -61,9 +67,6 @@ bool Imu::Init()
         DUST_LOG_ERR("imu_raw: heater init failed");
         return false;
     }
-
-    // flash 有校准数据则加载，顺序与 ImuManager::Init 一致
-    source_.LateInit();
 
     k_sem_init(&tick_sem_, 0, 1);
     k_timer_init(&tick_timer_, OnTick, nullptr);
@@ -144,11 +147,14 @@ TaskResult Imu::Task(void* context)
     }
 
     const uint32_t tick_us = NowUs();
+
     const unsigned int key = irq_lock();
-    self->snap_.seq++;
-    self->snap_.tick_us = tick_us;
-    std::memcpy(self->snap_.gyro,  self->sample_.gyro,  sizeof(self->snap_.gyro));
-    std::memcpy(self->snap_.accel, self->sample_.accel, sizeof(self->snap_.accel));
+	{
+		self->snap_.seq++;
+    	self->snap_.tick_us = tick_us;
+    	std::memcpy(self->snap_.gyro,  self->sample_.gyro,  sizeof(self->snap_.gyro));
+    	std::memcpy(self->snap_.accel, self->sample_.accel, sizeof(self->snap_.accel));
+	}
     irq_unlock(key);
 
     // 若本拍耗时超过 1 ms 导致下一拍信号量已提前就绪，清零等待下一整拍，防止 Highest 线程连续空转饿死低优先级线程
@@ -167,7 +173,7 @@ namespace {
  * @brief 初始化用户层 IMU
  * @return true=成功
  */
-bool imu_raw_init()
+bool thread_init()
 {
     return instance::imu::imu_.Init();
 }
@@ -176,12 +182,12 @@ bool imu_raw_init()
  * @brief 启动用户层 IMU 采样线程
  * @return true=成功
  */
-bool imu_raw_start()
+bool thread_start()
 {
     return instance::imu::imu_.Start(ThreadPrio::Highest);
 }
 
 } // namespace
 
-REGISTER_INIT(imu_raw_init, EarlyInit, High, HaltOnFail, nullptr, "imu_raw_init");
-REGISTER_THREAD(imu_raw_start, EarlyThread, ContinueOnFail, "imu_raw_start");
+REGISTER_INIT(thread_init, EarlyInit, High, HaltOnFail, nullptr, "imu_raw_init");
+REGISTER_THREAD(thread_start, EarlyThread, ContinueOnFail, "imu_raw_start");

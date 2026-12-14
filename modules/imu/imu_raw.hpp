@@ -15,7 +15,7 @@
 
 #include "heater.hpp"
 #include "icm42688p.hpp"
-#include "imu_device_layer.hpp"
+#include "imu_types.hpp"
 #include "thread.hpp"
 
 namespace instance::imu {
@@ -37,10 +37,14 @@ struct Snapshot
 class Imu final
 {
 public:
-    bool Init();                                       // 初始化 SPI 设备源
-    bool Start(ThreadPrio prio = ThreadPrio::VeryHigh); // 启动采样线程
-    const Snapshot& ReadAll() const { return snap_; }  // 最近一帧快照（仅单线程/同优先级直读）
-    void ReadSnapshot(Snapshot& out) const             // 线程安全读取快照副本
+    Imu();
+    bool Init();                                       		// 初始化 SPI 设备源
+
+    bool Start(ThreadPrio prio = ThreadPrio::VeryHigh); 	// 启动采样线程
+
+    const Snapshot& ReadAll() const { return snap_; }  		// 最近一帧快照（仅单线程/同优先级直读）
+
+    void ReadSnapshot(Snapshot& out) const             		// 线程安全读取快照副本
     {
         const unsigned int key = irq_lock();
         out = snap_;
@@ -49,18 +53,22 @@ public:
     bool Ready() const { return ready_; }
 
 private:
-    static void       OnTick(k_timer* timer);          // 1 ms 定时器回调：释放信号量
-    static TaskResult Task(void* context);             // 单拍：等待节拍 + 读样 + 更新快照
-    static bool       OnRetry(void* context);          // 读失败兜底：吞掉 Retry，不交给默认处置
+    icm42688p::Icm42688p    source_;
+    heater::Heater          heater_     {};
 
-    icm42688p::Icm42688p source_     {};
-    heater::Heater       heater_     {};
-    Sample               sample_     {};
-    Snapshot             snap_       {};
-    k_timer              tick_timer_ {};
-    k_sem                tick_sem_   {};
-    Thread<2048>         thread_     {};
-    bool                 ready_      = false;
+    imu_dev::PhysicalSample sample_     {};
+    Snapshot                snap_       {};
+
+    k_timer                 tick_timer_ {};
+    k_sem                   tick_sem_   {};
+
+    Thread<2048>            thread_     {};
+    bool                    ready_      = false;
+
+	static void       OnTick(k_timer* timer);          		// 1 ms 定时器回调：释放信号量
+    static bool       OnRetry(void* context);          		// 读失败兜底：吞掉 Retry，不交给默认处置
+	
+    static TaskResult Task(void* context);             		// 单拍：等待节拍 + 读样 + 更新快照
 };
 
 inline Imu imu_;                                       // 模块唯一实例

@@ -53,8 +53,11 @@ config TRD_CAN_TX
 config TRD_REMOTE
     bool "Remote thread"
     default y
-    select DUST_MOD_DEV_REMOTE
-    select DUST_MOD_DEV_REMOTE_AUTO
+    select DUST_SVC_REMOTE
+    select DUST_MOD_DEV_REMOTE_DR16
+    select DUST_MOD_DEV_REMOTE_SBUS
+    select DUST_MOD_DEV_REMOTE_VT12
+    select DUST_MOD_DEV_REMOTE_VT13
     help
       Enable remote receiver thread.
 

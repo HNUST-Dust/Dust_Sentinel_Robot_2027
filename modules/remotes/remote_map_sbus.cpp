@@ -13,17 +13,30 @@
 
 namespace sbus {
 
+namespace {
+
+topic::remote_to::SwitchMode MapThreePos(ThreePos pos)
+{
+    switch (pos) {
+        case ThreePos::Up:   return topic::remote_to::SwitchMode::Up;
+        case ThreePos::Down: return topic::remote_to::SwitchMode::Down;
+        case ThreePos::Mid:
+        default:             return topic::remote_to::SwitchMode::Mid;
+    }
+}
+
+} // namespace
+
 /**
- * @brief SBUS 后处理：sa 上关整车/下开整车，sb 上开/中关，sc 上为小陀螺
+ * @brief SBUS 后处理：sa -> start1（上关下开），sb -> switch1，sc -> switch2
  * @param in   协议输出
  * @param out  已被默认映射填好的业务消息
  */
 void FillOutputData(const OutputData& in, topic::remote_to::Message& out)
 {
-    out.robot_ctrl   = (in.sw.sa == TwoPos::Up)   ? topic::remote_to::StartMode::Off    : topic::remote_to::StartMode::On;
-    out.chassis_mode = (in.sw.sc == ThreePos::Up) ? topic::remote_to::ChassisMode::Spin : topic::remote_to::ChassisMode::Normal;
-	
-    out.custom1      = (in.sw.sb == ThreePos::Up) ? topic::remote_to::StartMode::On     : topic::remote_to::StartMode::Off;
+    out.start1  = (in.sw.sa == TwoPos::Up) ? topic::remote_to::StartMode::Off : topic::remote_to::StartMode::On;
+    out.switch1 = MapThreePos(in.sw.sb);
+    out.switch2 = MapThreePos(in.sw.sc);
 }
 
 } // namespace sbus

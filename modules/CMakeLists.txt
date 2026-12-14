@@ -8,7 +8,7 @@
 # 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/xxx)
 # endif()
 
-if(CONFIG_DUST_MOD_DEV_REMOTE)
+if(CONFIG_DUST_SVC_REMOTE)
 	target_sources(app PRIVATE
 		${CMAKE_CURRENT_SOURCE_DIR}/remotes/remote_map_dr16.cpp
 		${CMAKE_CURRENT_SOURCE_DIR}/remotes/remote_map_sbus.cpp

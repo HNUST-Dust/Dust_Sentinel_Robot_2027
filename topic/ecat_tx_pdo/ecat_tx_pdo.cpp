@@ -29,25 +29,28 @@ void RemoteFeedback::Fill(const ::topic::remote_to::Message& msg)
     axis[2] = msg.yaw;
     axis[3] = msg.pitch;
 
-    const bool on[] {
-        msg.robot_ctrl    == StartMode::On,
-        msg.chassis_mode  == ::topic::remote_to::ChassisMode::Spin,
-        msg.shoot_ctrl    == StartMode::On,
-        msg.reload_ctrl   == StartMode::On,
-        msg.autoaim_ctrl  == StartMode::On,
-        msg.supercap_ctrl == StartMode::On,
-        msg.custom1       == StartMode::On,
-        msg.custom2       == StartMode::On,
-        msg.custom3       == StartMode::On,
-        msg.custom4       == StartMode::On,
-        msg.custom5      == StartMode::On,
+    const ::topic::remote_to::StartMode starts[] {
+        msg.start1, msg.start2, msg.start3, msg.start4,
+        msg.start5, msg.start6, msg.start7,
+    };
+
+    const ::topic::remote_to::SwitchMode switches[] {
+        msg.switch1, msg.switch2, msg.switch3, msg.switch4,
     };
 
     controls = 0;
 
-    for (uint8_t i = 0; i < sizeof(on) / sizeof(on[0]); ++i)
-    {
-        controls |= static_cast<uint16_t>(on[i]) << i;
+    for (uint8_t i = 0; i < sizeof(starts) / sizeof(starts[0]); ++i) 
+	{
+        if (starts[i] == StartMode::On) {
+            controls |= static_cast<uint32_t>(1u << i);
+        }
+    }
+
+    for (uint8_t i = 0; i < sizeof(switches) / sizeof(switches[0]); ++i) 
+	{
+        const uint32_t val = static_cast<uint8_t>(switches[i]) & 0x03u;
+        controls |= val << (7u + i * 2u);
     }
 
     status = (msg.version != 0) ? 1u : 0u;
