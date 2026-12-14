@@ -196,6 +196,9 @@ void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
             case ecat_rx_pdo::GimbalCmd::Disable:
                 SendCmd(i, DmMotor::Cmd::Disable);
                 break;                                          // 失能：发失能命令帧
+            case ecat_rx_pdo::GimbalCmd::SaveZero:
+                SendCmd(i, DmMotor::Cmd::SaveZero);
+                break;                                          // 设零：发保存零点命令帧
             default:
                 break;                                          // 非法值：按无命令处理
         }
