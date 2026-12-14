@@ -14,7 +14,7 @@
 
 #include "chassis.hpp"
 #include "dji_group.hpp"
-#include "Irq_handlers.h"
+#include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
 #include "to_can_tx.hpp"

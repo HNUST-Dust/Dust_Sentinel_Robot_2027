@@ -17,7 +17,7 @@
 #include "Init_entry.hpp"
 #include "to_can_tx.hpp"
 #include "can.hpp"
-#include "Irq_handlers.h"
+#include "Irq_handlers.hpp"
 #include "log.hpp"
 
 #pragma message "Compiling Thread/Can"

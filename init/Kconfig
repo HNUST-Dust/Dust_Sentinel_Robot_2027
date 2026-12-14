@@ -8,3 +8,10 @@
 #     default n
 #     help
 #       XXX 说明。
+
+config DUST_INIT_CAN_RX_IRQ
+    bool "User CAN RX IRQ dispatch"
+    default n
+    select DUST_COM_CAN
+    help
+      Provide CAN RX callback dispatch and .can_rx linker sections.

@@ -15,7 +15,7 @@
 #include <zephyr/kernel.h>
 
 #include "gimbal.hpp"
-#include "Irq_handlers.h"
+#include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "to_can_tx.hpp"
 #include "ecat_rx_pdo.hpp"

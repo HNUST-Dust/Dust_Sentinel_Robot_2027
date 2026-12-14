@@ -14,7 +14,7 @@
 #include "thread.hpp"
 #include "Init_entry.hpp"
 #include "to_can_tx.hpp"
-#include "Irq_handlers.h"
+#include "Irq_handlers.hpp"
 #include "timer.hpp"
 #include "log.hpp"
 
