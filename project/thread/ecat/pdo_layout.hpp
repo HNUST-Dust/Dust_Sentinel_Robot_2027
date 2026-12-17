@@ -16,6 +16,7 @@
 
 #include "ecat_tx_pdo.hpp"
 #include "ecat_rx_pdo.hpp"
+#include "boot_state.hpp"
 #include "chassis.hpp"
 #include "gimbal.hpp"
 
@@ -34,9 +35,12 @@ static constexpr uint16_t kPdoBytes       		 = 256;
  */
 struct FeedbackHeader
 {
-    uint32_t magic;                    // 固定 0x31424450（ASCII "PDB1"）
-    uint32_t feedback_seq;             // 每次 TxPDO 输入映射 +1（自然回绕）
-    uint32_t mcu_tick_us;              // 映射时刻，读取 IMU 快照后取 MCU 本地 µs
+    uint32_t magic;                    			// +0:  固定 0x31424450（ASCII "PDB1"）
+    uint32_t feedback_seq;             			// +4:  每次 TxPDO 输入映射 +1（自然回绕）
+    topic::boot_state::NodeMode  node_mode;   	// +8:  节点模式（2=App，与 Bootloader 公共头对齐）
+    topic::boot_state::BootState boot_state;  	// +9:  当前持久化状态（与 Bootloader 公共头对齐）
+    uint16_t reserved;                 			// +10: 保留对齐
+    uint32_t mcu_tick_us;              			// +12: 映射时刻，读取 IMU 快照后取 MCU 本地 µs
 };
 
 /**
@@ -48,6 +52,7 @@ struct CommandHeader
     uint16_t byte_length;              // 整帧长度，必须 256
     uint32_t compute_time_us;          // 主站控制计算耗时，诊断用
     bool     flags;                    // 允许发送控制指令（true = 允许）
+    uint8_t  node_cmd;                 // 节点控制：0=正常，1=软复位进入 Bootloader
 };
 
 using namespace topic::ecat_tx_pdo;
@@ -104,8 +109,8 @@ static_assert(sizeof(float) == 4);
 static_assert(std::is_trivially_copyable_v<FeedbackHeader>);
 static_assert(std::is_trivially_copyable_v<CommandHeader>);
 
-static_assert(sizeof(FeedbackHeader) == 12);
-static_assert(sizeof(CommandHeader)  == 11);
+static_assert(sizeof(FeedbackHeader) == 16);
+static_assert(sizeof(CommandHeader)  == 12);
 
 static_assert(sizeof(PdoOutputs) == kPdoBytes, "RxPDO must be 256 bytes");
 static_assert(sizeof(PdoInputs)  == kPdoBytes, "TxPDO must be 256 bytes");

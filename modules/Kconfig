@@ -46,3 +46,15 @@ config DUST_MOD_DEV_IMU_RAW
     select DUST_MOD_DEV_IMU_ICM42688P
     help
       Read accel/gyro from ICM42688P and expose a snapshot for EtherCAT.
+
+# ============================================================================
+
+# =================             DUST_MOD_BOOT_CONFIRM     ====================
+
+config DUST_MOD_BOOT_CONFIRM
+    bool "APP trial watchdog & boot state confirmation"
+    default n
+    select CRC
+    select DUST_TPC_BOOT_STATE
+    help
+      Feed trial watchdog and confirm Bootloader state after APP self-check.

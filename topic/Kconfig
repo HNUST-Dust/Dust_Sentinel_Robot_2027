@@ -20,3 +20,10 @@ config DUST_TPC_ECAT_RX_PDO
     default n
     help
       EtherCAT RxPDO wire-format structs and offsets.
+
+
+config DUST_TPC_BOOT_STATE
+    bool "Bootloader & APP shared persistent state types"
+    default n
+    help
+      Persistent state definitions shared between Bootloader and APP.

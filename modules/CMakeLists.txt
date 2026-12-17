@@ -30,3 +30,11 @@ if(CONFIG_DUST_MOD_DEV_IMU_RAW)
 	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/imu/imu_raw.cpp)
 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/imu)
 endif()
+
+if(CONFIG_DUST_MOD_BOOT_CONFIRM)
+	target_sources(app PRIVATE
+		${CMAKE_CURRENT_SOURCE_DIR}/boot_confirm/boot_confirm.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/../../../../Zephyr_HPMicro/sdk_env/hpm_sdk/drivers/src/hpm_ewdg_drv.c
+	)
+	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/boot_confirm)
+endif()

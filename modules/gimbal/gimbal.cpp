@@ -252,10 +252,10 @@ bool gimbal_init()
 
 } // namespace
 
+REGISTER_INIT(gimbal_init, PreInit, High, ContinueOnFail, nullptr, "gimbal_init");
+
 // 反馈帧 ID = 各槽 Master ID；槽位由注册行给出
 CAN_RX_HANDLER(USER_RX_CAN1, 0x11, [](uint8_t* d) { instance::gimbal::gimbal_.OnRx(0, d); });
 CAN_RX_HANDLER(USER_RX_CAN0, 0x13, [](uint8_t* d) { instance::gimbal::gimbal_.OnRx(1, d); });
 CAN_RX_HANDLER(USER_RX_CAN0, 0x14, [](uint8_t* d) { instance::gimbal::gimbal_.OnRx(2, d); });
 CAN_RX_HANDLER(USER_RX_CAN0, 0x12, [](uint8_t* d) { instance::gimbal::gimbal_.OnRx(3, d); });
-
-REGISTER_INIT(gimbal_init, PreInit, High, ContinueOnFail, nullptr, "gimbal_init");

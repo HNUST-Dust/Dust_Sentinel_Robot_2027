@@ -3,6 +3,10 @@
 #include <dt-bindings/pwm/pwm.h>
 
 / {
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+	};
+
 	aliases {
 		shell-uart  = &uart0;
 		remote-uart = &uart5;
@@ -200,4 +204,52 @@
 };
 
 /* Read-only SII is embedded in firmware; no Flash EEPROM partition is used. */
+/delete-node/ &boot_partition;
+/delete-node/ &slot0_partition;
+/delete-node/ &slot1_partition;
+/delete-node/ &scratch_partition;
+/delete-node/ &storage_partition;
 /delete-node/ &ethercat_eeprom_partition;
+
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			label = "mcuboot";
+			reg = <0x0 DT_SIZE_K(256)>;
+		};
+
+		slot0_partition: partition@40000 {
+			label = "image-0";
+			reg = <0x40000 DT_SIZE_K(320)>;
+		};
+
+		slot1_partition: partition@90000 {
+			label = "image-1";
+			reg = <0x90000 DT_SIZE_K(320)>;
+		};
+
+		boot_state_a_partition: partition@e0000 {
+			label = "boot-state-a";
+			reg = <0xe0000 DT_SIZE_K(4)>;
+		};
+
+		boot_state_b_partition: partition@e1000 {
+			label = "boot-state-b";
+			reg = <0xe1000 DT_SIZE_K(4)>;
+		};
+
+		scratch_partition: partition@e2000 {
+			label = "image-scratch";
+			reg = <0xe2000 DT_SIZE_K(64)>;
+		};
+
+		storage_partition: partition@f2000 {
+			label = "storage";
+			reg = <0xf2000 DT_SIZE_K(56)>;
+		};
+	};
+};

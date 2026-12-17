@@ -5,6 +5,7 @@
 config PRJ_MAIN
     bool "Main business project"
     default n
+    select HAS_FLASH_LOAD_OFFSET
 
 if PRJ_MAIN
 
@@ -76,6 +77,7 @@ config TRD_ECAT
     select DUST_MOD_DEV_CHASSIS
     select DUST_MOD_DEV_GIMBAL
     select DUST_MOD_DEV_IMU_RAW
+    select DUST_MOD_BOOT_CONFIRM
     select DUST_MATH_ANGLE
     select DUST_TPC_ECAT_TX_PDO
     select DUST_TPC_ECAT_RX_PDO

@@ -11,8 +11,10 @@
 
 #include <cstring>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/reboot.h>
 
 #include "pdo_layout.hpp"
+#include "boot_confirm.hpp"
 #include "gimbal.hpp"
 #include "Init_entry.hpp"
 #include "ecat_hal_hpm.hpp"
@@ -73,6 +75,7 @@ static Thread<4096> thread_     {};
 static Slave        slave_      {};
 static k_timer      tick_timer_ {};
 static k_sem        tick_sem_   {};
+static instance::boot_confirm::BootConfirm boot_confirm_ {};
 
 static uint32_t feedback_seq_    = 0;                 // 回传帧序号
 static uint32_t last_sm2_count_  = 0;                 // 最近一次 SM2 收帧计数
@@ -120,6 +123,8 @@ static void UpdateInputs(PdoInputs& inputs)
 
     inputs.header.magic        = kFeedbackMagic;
     inputs.header.feedback_seq = ++feedback_seq_;
+    inputs.header.node_mode    = ::topic::boot_state::NodeMode::App;
+    inputs.header.boot_state   = boot_confirm_.State();
     inputs.header.mcu_tick_us  = NowUs();
 
     inputs_ = inputs;
@@ -231,6 +236,22 @@ static TaskResult Task(void* context)
 
     irq_unlock(key);
 
+    boot_confirm_.FeedWatchdog();
+
+    if (operational && boot_confirm_.IsTrial()) {
+        if (boot_confirm_.ConfirmApp()) {
+            DUST_LOG_INF("ecat: trial app confirmed");
+        }
+    }
+
+    if (operational && outputs.header.magic == kCommandMagic && outputs.header.node_cmd == 1U) {
+        DUST_LOG_WRN("ecat: host requested reboot into bootloader");
+        chassis_.Publish({});
+        gimbal_.Publish({});
+        k_msleep(20);
+        sys_reboot(SYS_REBOOT_COLD);
+    }
+
     const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
 
     if (ctrl_allowed)
@@ -268,6 +289,11 @@ static bool thread_init()
 
     // 按真实 ESC 端口排列；MDIO 地址由本项目 overlay 的 <1> 提供。
     static ::EcatPhy* const phys[] { &phy0_, nullptr };
+
+    if (!boot_confirm_.Init()) {
+        DUST_LOG_ERR("ecat: boot_confirm init failed");
+        return false;
+    }
 
     if (!slave_.Init(&esc_, phys, UpdateInputs)) {
         DUST_LOG_ERR("ecat: init failed");
