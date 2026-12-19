@@ -126,6 +126,8 @@ static void UpdateInputs(PdoInputs& inputs)
     inputs.header.node_mode    = ::topic::boot_state::NodeMode::App;
     inputs.header.boot_state   = boot_confirm_.State();
     inputs.header.mcu_tick_us  = NowUs();
+    inputs.fw_version          = APP_FW_VERSION;
+    inputs.git_hash            = APP_GIT_HASH;
 
     inputs_ = inputs;
 }

@@ -150,6 +150,53 @@ foreach(_dir IN LISTS BOARD_GLOBAL_INCLUDES)
 endforeach()
 target_compile_options(app PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>)
 
+# 编译期自动注入 Git 版本与短 Hash（供 TxPDO 上报上位机）
+set(_fw_version "0x00000000")
+set(_git_hash   "0x00000000")
+find_package(Git QUIET)
+if(GIT_FOUND)
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} rev-parse --short=8 HEAD
+    WORKING_DIRECTORY ${PROJECT_ROOT}
+    OUTPUT_VARIABLE _raw_hash
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+  )
+  if(_raw_hash MATCHES "^[0-9a-fA-F]+$")
+    set(_git_hash "0x${_raw_hash}")
+  endif()
+
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} status --porcelain
+    WORKING_DIRECTORY ${PROJECT_ROOT}
+    OUTPUT_VARIABLE _git_dirty
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+  )
+  set(_dirty_bit 0)
+  if(NOT "${_git_dirty}" STREQUAL "")
+    set(_dirty_bit 1)
+  endif()
+
+  execute_process(
+    COMMAND ${GIT_EXECUTABLE} describe --tags --abbrev=0
+    WORKING_DIRECTORY ${PROJECT_ROOT}
+    OUTPUT_VARIABLE _raw_tag
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+  )
+  if(_raw_tag MATCHES "^v?([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+    math(EXPR _ver_num "(${_dirty_bit} << 24) | (${CMAKE_MATCH_1} << 16) | (${CMAKE_MATCH_2} << 8) | ${CMAKE_MATCH_3}" OUTPUT_FORMAT HEXADECIMAL)
+    set(_fw_version "${_ver_num}")
+  elseif(_dirty_bit EQUAL 1)
+    set(_fw_version "0x01000000")
+  endif()
+endif()
+target_compile_definitions(app PRIVATE
+  APP_FW_VERSION=${_fw_version}U
+  APP_GIT_HASH=${_git_hash}U
+)
+
 # 装配用户工作区（用户层六模块 + thread；目录空时跳过）
 if(CONFIG_${CONFIG_SYM})
   	add_subdirectory(${APP_THREAD})

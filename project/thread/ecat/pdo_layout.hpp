@@ -76,7 +76,8 @@ static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset + sizeof(
 static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset  + sizeof(ChassisCommand);
 
 // 保留区长度：由总长与已用块推导，不写死
-static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kGimbalFeedbackOffset - sizeof(GimbalFeedback) * kGimbalCount;
+static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback) * kGimbalCount;
+static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset      - sizeof(uint32_t) * 2;
 static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset  - sizeof(GimbalCommand);
 
 /**
@@ -89,6 +90,8 @@ struct PdoInputs
     ImuFeedback    	  imu;
     DjiMotorFeedback  dji_feedback[kDjiMotorCount];   			// 槽 0–3 对应 CAN ID 0x201–0x204
     GimbalFeedback    gimbal_feedback[kGimbalCount];     		// 偏移 126
+    uint32_t          fw_version;                               // (dirty<<24)|(major<<16)|(minor<<8)|patch
+    uint32_t          git_hash;                                 // Git 8 位短 hash
     uint8_t       	  padding[kInputsPaddingBytes];  			// 补齐到 256 B
 };
 

@@ -114,7 +114,9 @@
 | `+45` | 32 | `ImuFeedback` | `imu` | `+0 source_seq`, `+4 sample_tick_us`, `+8 gyro[3]`(`float`), `+20 accel[3]`(`float`) |
 | `+77` | 36 | `DjiMotorFeedback[4]` | `dji_feedback[4]` | 每槽 9 B：`status`(`bool`), `omega`(`float`), `current`(`float`) |
 | `+113` | 52 | `GimbalFeedback[4]` | `gimbal_feedback[4]` | 每槽 13 B：`status`(`uint8_t`), `position`(`float`), `omega`(`float`), `torque`(`float`) |
-| `+165` | 91 | `uint8_t[91]` | `padding` | 补齐 256 B |
+| `+165` | 4 | `uint32_t` | `fw_version` | 固件版本：`(dirty<<24)\|(major<<16)\|(minor<<8)\|patch` |
+| `+169` | 4 | `uint32_t` | `git_hash` | Git 8 位短 hash（如 `0xc34231b`） |
+| `+173` | 83 | `uint8_t[83]` | `padding` | 补齐 256 B |
 
 其中 `RemoteFeedback::controls`（`uint32_t`，偏移 `+40`）位定义：
 - `bit0`~`bit6`：`start1`~`start7`（`0=Off, 1=On`）
