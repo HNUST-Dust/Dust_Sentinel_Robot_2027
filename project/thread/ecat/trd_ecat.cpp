@@ -11,7 +11,11 @@
 
 #include <cstring>
 #include <zephyr/kernel.h>
-#include <zephyr/sys/reboot.h>
+
+extern "C" {
+#include "hpm_soc.h"
+#include "hpm_ppor_drv.h"
+}
 
 #include "pdo_layout.hpp"
 #include "boot_confirm.hpp"
@@ -252,7 +256,10 @@ static TaskResult Task(void* context)
         chassis_.Publish({});
         gimbal_.Publish({});
         k_msleep(20);
-        sys_reboot(SYS_REBOOT_COLD);
+        ppor_reset_mask_set_source_enable(HPM_PPOR, ppor_reset_software);
+        ppor_sw_reset(HPM_PPOR, 1000U);
+        while (true) {
+        }
     }
 
     const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
