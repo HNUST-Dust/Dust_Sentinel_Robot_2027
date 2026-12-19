@@ -244,7 +244,8 @@ static TaskResult Task(void* context)
         }
     }
 
-    if (operational && outputs.header.magic == kCommandMagic && outputs.header.node_cmd == 1U) {
+    if (operational && outputs.header.magic == kCommandMagic && outputs.header.node_cmd == 1U) 
+	{
         DUST_LOG_WRN("ecat: host requested reboot into bootloader");
         chassis_.Publish({});
         gimbal_.Publish({});
