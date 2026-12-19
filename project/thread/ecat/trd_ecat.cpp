@@ -130,8 +130,8 @@ static void UpdateInputs(PdoInputs& inputs)
     inputs.header.node_mode    = ::topic::boot_state::NodeMode::App;
     inputs.header.boot_state   = boot_confirm_.State();
     inputs.header.mcu_tick_us  = NowUs();
-    inputs.fw_version          = APP_FW_VERSION;
-    inputs.git_hash            = APP_GIT_HASH;
+    inputs.fw_version          = APP_FW_VERSION;                // 编译期 CMake 注入版本号
+    inputs.git_hash            = APP_GIT_HASH;                  // 编译期 CMake 注入 Git 短 hash
 
     inputs_ = inputs;
 }
@@ -256,6 +256,7 @@ static TaskResult Task(void* context)
         chassis_.Publish({});
         gimbal_.Publish({});
         k_msleep(20);
+        // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位回到 Bootloader
         ppor_reset_mask_set_source_enable(HPM_PPOR, ppor_reset_software);
         ppor_sw_reset(HPM_PPOR, 1000U);
         while (true) {
