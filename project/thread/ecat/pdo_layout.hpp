@@ -72,11 +72,11 @@ static constexpr uint8_t  kDjiMotorCount 	    = chassis::Chassis::kCount;
 static constexpr uint8_t  kGimbalCount  	    = gimbal::Gimbal::kCount;
 
 // 电机块偏移
-static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset + sizeof(DjiMotorFeedback) * kDjiMotorCount;
-static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset  + sizeof(ChassisCommand);
+static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset  + sizeof(DjiMotorFeedback) * kDjiMotorCount;
+static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset   + sizeof(ChassisCommand);
 
 // 保留区长度：由总长与已用块推导，不写死
-static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback) * kGimbalCount;
+static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback)   * kGimbalCount;
 static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset      - sizeof(uint32_t) * 2;
 static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset  - sizeof(GimbalCommand);
 
