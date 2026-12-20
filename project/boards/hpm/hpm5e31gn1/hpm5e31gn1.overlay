@@ -14,6 +14,7 @@
 		user-can0   = &mcan0;
 		user-can1   = &mcan1;
 		user-can2   = &mcan2;
+		user-can3   = &mcan3;
 
 		imu-spi     = &icm42688p;
 		imu-pwm     = &imu_pwm;
@@ -61,6 +62,14 @@
 		group0 {
 			pinmux = <HPMICRO_PINMUX(HPMICRO_PIN(HPMICRO_PORTD, 8), IOC_TYPE_IOC, 0, 7)>,
 					 <HPMICRO_PINMUX(HPMICRO_PIN(HPMICRO_PORTD, 9), IOC_TYPE_IOC, 0, 7)>;
+			input-enable;
+		};
+	};
+
+	pinmux_mcan3_txrx: pinmux_mcan3_txrx {
+		group0 {
+			pinmux = <HPMICRO_PINMUX(HPMICRO_PIN(HPMICRO_PORTD, 14), IOC_TYPE_IOC, 0, 7)>,
+					 <HPMICRO_PINMUX(HPMICRO_PIN(HPMICRO_PORTD, 15), IOC_TYPE_IOC, 0, 7)>;
 			input-enable;
 		};
 	};
@@ -143,6 +152,13 @@
 
 &mcan2 {
 	pinctrl-0 = <&pinmux_mcan2_txrx>;
+	pinctrl-names = "default";
+	bitrate = <1000000>;
+	status = "okay";
+};
+
+&mcan3 {
+	pinctrl-0 = <&pinmux_mcan3_txrx>;
 	pinctrl-names = "default";
 	bitrate = <1000000>;
 	status = "okay";

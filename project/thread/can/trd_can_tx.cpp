@@ -30,18 +30,22 @@ static Thread<> thread_{};
 
 static Can user_can0{};
 static Can user_can1{};
+static Can user_can3{};
 
 struct CanTxChannel
 {
-	Can&        can;
-	k_msgq*     msgq;
-	const char* name;
-	uint32_t    last_tx_err_ms = 0;
+	Can&            can;
+	k_msgq*         msgq;
+	const char*     name;
+	const device*   dev;
+	Can::RxCallback rx_cb;
+	uint32_t        last_tx_err_ms = 0;
 };
 
 static CanTxChannel channels_[] {
-	{ user_can0, &user_can0_msgq, "can0" },
-	{ user_can1, &user_can1_msgq, "can1" },
+	{ user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), user_can0_rx_callback },
+	{ user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), user_can1_rx_callback },
+	{ user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), user_can3_rx_callback },
 };
 
 static constexpr std::size_t kCanCount = sizeof(channels_) / sizeof(channels_[0]);
@@ -108,43 +112,25 @@ static TaskResult Task(void* context)
 }
 
 /**
- * @brief 初始化 user_can0 / user_can1 并挂接收分发回调
+ * @brief 初始化 user_can0 / user_can1 / user_can3 并挂接收分发回调
  * @return true=成功
  */
 bool thread_init()
 {
-	for (uint8_t i = 0; i < kCanCount; i++) {
+	const can_filter filter { .id = 0, .mask = 0, .flags = 0 };
+
+	for (std::size_t i = 0; i < kCanCount; ++i) 
+	{
 		k_poll_event_init(&events_[i], K_POLL_TYPE_MSGQ_DATA_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, channels_[i].msgq);
-	}
 
-	{
-		const device* dev = DEVICE_DT_GET(DT_ALIAS(user_can0));
-
-		if (!device_is_ready(dev)) {
-			DUST_LOG_ERR("user_can0 not ready");
+		if (!device_is_ready(channels_[i].dev)) {
+			DUST_LOG_ERR("user_%s not ready", channels_[i].name);
 			return false;
 		}
 
-		const can_filter filter { .id = 0, .mask = 0, .flags = 0 };
-
-		user_can0.Init(dev, filter);
-		user_can0.SetRxCallback(user_can0_rx_callback);
-		DUST_LOG_INF("user_can0 ready");
-	}
-
-	{
-		const device* dev = DEVICE_DT_GET(DT_ALIAS(user_can1));
-
-		if (!device_is_ready(dev)) {
-			DUST_LOG_ERR("user_can1 not ready");
-			return false;
-		}
-
-		const can_filter filter { .id = 0, .mask = 0, .flags = 0 };
-
-		user_can1.Init(dev, filter);
-		user_can1.SetRxCallback(user_can1_rx_callback);
-		DUST_LOG_INF("user_can1 ready");
+		channels_[i].can.Init(channels_[i].dev, filter);
+		channels_[i].can.SetRxCallback(channels_[i].rx_cb);
+		DUST_LOG_INF("user_%s ready", channels_[i].name);
 	}
 
 	return true;
