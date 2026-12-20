@@ -13,8 +13,10 @@
 #include <zephyr/kernel.h>
 
 extern "C" {
+
 #include "hpm_soc.h"
 #include "hpm_ppor_drv.h"
+
 }
 
 #include "pdo_layout.hpp"
