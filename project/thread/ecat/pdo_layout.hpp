@@ -77,7 +77,7 @@ static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset   + sizeof
 
 // 保留区长度：由总长与已用块推导，不写死
 static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback)   * kGimbalCount;
-static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset      - sizeof(uint32_t) * 2;
+static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset - sizeof(uint32_t) * 2 - sizeof(topic::boot_state::FlashSource) - sizeof(uint64_t);
 static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset  - sizeof(GimbalCommand);
 
 /**
@@ -90,9 +90,11 @@ struct PdoInputs
     ImuFeedback    	  imu;
     DjiMotorFeedback  dji_feedback[kDjiMotorCount];   			// 槽 0–3 对应 CAN ID 0x201–0x204
     GimbalFeedback    gimbal_feedback[kGimbalCount];     		// 偏移 113
-    uint32_t          fw_version;                               // 偏移 165：(dirty<<24)|(major<<16)|(minor<<8)|patch
-    uint32_t          git_hash;                                 // 偏移 169：Git 8 位短 hash
-    uint8_t       	  padding[kInputsPaddingBytes];  			// 补齐到 256 B
+    uint32_t                        fw_version;                 // 偏移 165：(dirty<<24)|(major<<16)|(minor<<8)|patch
+    uint32_t                        git_hash;                   // 偏移 169：Git 8 位短 hash
+    topic::boot_state::FlashSource  flash_source;               // 偏移 173：0=Unknown, 1=Ota, 2=Manual
+    uint64_t                        ota_timestamp;              // 偏移 174：最近一次 OTA 上位机时间戳
+    uint8_t                         padding[kInputsPaddingBytes]; // 补齐到 256 B
 };
 
 /**

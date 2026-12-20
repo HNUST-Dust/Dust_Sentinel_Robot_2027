@@ -134,6 +134,8 @@ static void UpdateInputs(PdoInputs& inputs)
     inputs.header.mcu_tick_us  = NowUs();
     inputs.fw_version          = APP_FW_VERSION;                // 编译期 CMake 注入版本号
     inputs.git_hash            = APP_GIT_HASH;                  // 编译期 CMake 注入 Git 短 hash
+    inputs.flash_source        = boot_confirm_.Source();        // 当前固件烧录来源 (Ota / Manual)
+    inputs.ota_timestamp       = boot_confirm_.OtaTimestamp();  // 最近一次 OTA 时间戳
 
     inputs_ = inputs;
 }

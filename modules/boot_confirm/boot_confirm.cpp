@@ -117,7 +117,8 @@ bool BootConfirm::Init()
         active_page_  = 0;
     }
 
-    if (record_.state == topic::boot_state::BootState::Trial) 
+    if (record_.state == topic::boot_state::BootState::Trial ||
+        record_.flash_source == topic::boot_state::FlashSource::Manual)
 	{
         clock_add_to_group(clock_watchdog0, 0);
         wdt_active_ = true;

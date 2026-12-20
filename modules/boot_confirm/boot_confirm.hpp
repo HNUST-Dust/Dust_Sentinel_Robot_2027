@@ -26,7 +26,9 @@ public:
     void FeedWatchdog();                                                        // 试运行期间喂硬件看门狗
     bool ConfirmApp();                                                          // 确认新版 APP 可用（写入 Confirmed）
 
-    topic::boot_state::BootState State() const { return record_.state; }        // 当前持久状态
+    topic::boot_state::BootState   State() const { return record_.state; }          // 当前持久状态
+    topic::boot_state::FlashSource Source() const { return record_.flash_source; }  // 当前固件来源
+    uint64_t OtaTimestamp() const { return record_.ota_timestamp; }                 // 最近一次 OTA 时间戳
     bool IsTrial() const { return record_.state == topic::boot_state::BootState::Trial; }
 
 private:
