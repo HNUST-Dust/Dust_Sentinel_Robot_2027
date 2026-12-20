@@ -36,6 +36,7 @@ struct CanTxChannel
 	Can&        can;
 	k_msgq*     msgq;
 	const char* name;
+	uint32_t    last_tx_err_ms = 0;
 };
 
 static CanTxChannel channels_[] {
@@ -63,8 +64,15 @@ static void SendPending(CanTxChannel& channel)
 
 		std::memcpy(tx.data, msg.data, 8);
 
-		if (!channel.can.Send(&tx, K_MSEC(1))) {
-			DUST_LOG_ERR("%s tx fail id=0x%x", channel.name, static_cast<unsigned>(tx.id));
+		if (!channel.can.Send(&tx, K_MSEC(1))) 
+		{
+			constexpr uint32_t kTxErrLogIntervalMs = 10000;
+			const     uint32_t now_ms = k_uptime_get_32();
+			
+			if ((now_ms - channel.last_tx_err_ms) >= kTxErrLogIntervalMs) {
+				channel.last_tx_err_ms = now_ms;
+				DUST_LOG_ERR("%s tx fail id=0x%x", channel.name, static_cast<unsigned>(tx.id));
+			}
 			channel.can.Recover();                          // bus-off 则 stop+start 恢复
 		}
 	}
