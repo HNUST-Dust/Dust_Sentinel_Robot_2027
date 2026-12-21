@@ -16,6 +16,7 @@
 
 #include "chassis.hpp"
 #include "friction.hpp"
+#include "feeder.hpp"
 
 namespace topic::ecat_rx_pdo {
 
@@ -37,6 +38,14 @@ struct ChassisCommand
 struct FrictionCommand
 {
     int16_t current[friction::Friction::kCount]; // 两颗摩擦轮目标电流原始值，槽 0–1 ↔ CAN3 0x201–0x202
+};
+
+/**
+ * @brief 拨弹盘电流命令（2 B）：一颗 C610 控制帧，从站转发到 CAN0 0x200 槽 3 (0x204)
+ */
+struct FeederCommand
+{
+    int16_t current;                             // 拨弹盘目标电流原始值
 };
 
 /**
@@ -76,9 +85,11 @@ static_assert(sizeof(float) == 4);
 static_assert(sizeof(GimbalCmd) == 1);
 static_assert(sizeof(ChassisCommand) == 8);
 static_assert(sizeof(FrictionCommand) == 4);
+static_assert(sizeof(FeederCommand) == 2);
 static_assert(sizeof(GimbalCommand) == 20);
 static_assert(std::is_trivially_copyable_v<ChassisCommand>);
 static_assert(std::is_trivially_copyable_v<FrictionCommand>);
+static_assert(std::is_trivially_copyable_v<FeederCommand>);
 static_assert(std::is_trivially_copyable_v<GimbalCommand>);
 
 } // namespace topic::ecat_rx_pdo

@@ -37,6 +37,19 @@ config DUST_MOD_DEV_FRICTION
 
 # ============================================================================
 
+# =================            DUST_MOD_DEV_FEEDER         ====================
+
+config DUST_MOD_DEV_FEEDER
+    bool "Feeder motor feedback"
+    default n
+    select DUST_COM_CAN
+    select DUST_MOD_DEV_MOTOR_DJI
+    select DUST_TPC_TO_CAN_TX
+    help
+      Assemble one C610 feeder motor (0x204) on CAN0 and expose feedback snapshot.
+
+# ============================================================================
+
 # =================              DUST_MOD_DEV_GIMBAL        ====================
 
 config DUST_MOD_DEV_GIMBAL

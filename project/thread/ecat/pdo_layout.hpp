@@ -19,6 +19,7 @@
 #include "boot_state.hpp"
 #include "chassis.hpp"
 #include "friction.hpp"
+#include "feeder.hpp"
 #include "gimbal.hpp"
 
 namespace instance::ecat {
@@ -58,48 +59,54 @@ struct CommandHeader
 
 using namespace topic::ecat_tx_pdo;
 using namespace topic::ecat_rx_pdo;
+using namespace topic::boot_state;
 
-// 帧内偏移（整帧布局归本层，topic 只描述自己那块）
+// 帧内电机槽数配置
+static constexpr uint8_t  kDjiMotorCount  = chassis::Chassis::kCount;    // 底盘 DJI 轮电机（CAN1 0x201–0x204）
+static constexpr uint8_t  kFrictionCount  = friction::Friction::kCount;  // 摩擦轮 DJI 电机（CAN3 0x201–0x202）
+static constexpr uint8_t  kGimbalCount    = gimbal::Gimbal::kCount;      // 云台达妙电机（大/小 yaw、上/下 pitch）
+
+// 帧内偏移（整帧布局归本层，相关模块连续分组排列）
 static constexpr uint16_t kRemoteOffset         = sizeof(FeedbackHeader);
 static constexpr uint16_t kImuOffset            = kRemoteOffset + sizeof(RemoteFeedback);
 static constexpr uint16_t kMotorFeedbackOffset  = kImuOffset + sizeof(ImuFeedback);
+static constexpr uint16_t kFrictionFbOffset     = kMotorFeedbackOffset + sizeof(DjiMotorFeedback) * kDjiMotorCount;
+static constexpr uint16_t kFeederFbOffset       = kFrictionFbOffset + sizeof(DjiMotorFeedback) * kFrictionCount;
+static constexpr uint16_t kGimbalFeedbackOffset = kFeederFbOffset + sizeof(DjiMotorFeedback);
+static constexpr uint16_t kFwInfoOffset         = kGimbalFeedbackOffset + sizeof(GimbalFeedback) * kGimbalCount;
 
 static constexpr uint16_t kMotorCommandOffset   = sizeof(CommandHeader);
-
-// 全机 DJI 电机总数；当前只有底盘四个轮电机， 后续其他部位的 DJI 电机加进来直接求和
-static constexpr uint8_t  kDjiMotorCount 	    = chassis::Chassis::kCount;
-
-// 达妙电机槽数：大 yaw / 小 yaw / 上 pitch / 下 pitch
-static constexpr uint8_t  kGimbalCount  	    = gimbal::Gimbal::kCount;
-
-// 摩擦轮 DJI 电机槽数：CAN3 0x201 / 0x202
-static constexpr uint8_t  kFrictionCount        = friction::Friction::kCount;
-
-// 电机块偏移
-static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset  + sizeof(DjiMotorFeedback) * kDjiMotorCount;
-static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset   + sizeof(ChassisCommand);
+static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset + sizeof(ChassisCommand) + sizeof(FrictionCommand) + sizeof(FeederCommand);
 
 // 保留区长度：由总长与已用块推导，不写死
-static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback)   * kGimbalCount;
-static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset - sizeof(uint32_t) * 2 - sizeof(topic::boot_state::FlashSource) - sizeof(uint64_t) - sizeof(DjiMotorFeedback) * kFrictionCount;
-static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset - sizeof(GimbalCommand) - sizeof(FrictionCommand);
+static constexpr uint16_t kFwInfoBytes          = sizeof(uint32_t) * 2 + sizeof(FlashSource) + sizeof(uint64_t);
+static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwInfoOffset - kFwInfoBytes;
+static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset - sizeof(GimbalCommand);
 
 /**
  * @brief TxPDO：下位机 → 上位机，256 B
  */
 struct PdoInputs
 {
-    FeedbackHeader    header;
-    RemoteFeedback	  remote;
-    ImuFeedback    	  imu;
-    DjiMotorFeedback  dji_feedback[kDjiMotorCount];   			// 槽 0–3 对应 CAN ID 0x201–0x204
-    GimbalFeedback    gimbal_feedback[kGimbalCount];     		// 偏移 113
-    uint32_t                        fw_version;                 // 偏移 165：(dirty<<24)|(major<<16)|(minor<<8)|patch
-    uint32_t                        git_hash;                   // 偏移 169：Git 8 位短 hash
-    topic::boot_state::FlashSource  flash_source;               // 偏移 173：0=Unknown, 1=Ota, 2=Manual
-    uint64_t                        ota_timestamp;              // 偏移 174：最近一次 OTA 上位机时间戳
-    DjiMotorFeedback                friction_feedback[kFrictionCount]; // 偏移 182：CAN3 摩擦轮 0x201–0x202（18 B）
-    uint8_t                         padding[kInputsPaddingBytes]; // 补齐到 256 B
+    // 1. 公共帧头与传感器
+    FeedbackHeader    header;                               // +0   (16 B): 魔数/序号/模式/状态/时间戳
+    RemoteFeedback    remote;                               // +16  (29 B): 遥控器反馈
+    ImuFeedback       imu;                                  // +45  (32 B): IMU 反馈
+
+    // 2. 电机反馈（DJI 连续，后接达妙云台）
+    DjiMotorFeedback  dji_feedback[kDjiMotorCount];         // +77  (36 B): 底盘四轮（CAN1 0x201–0x204）
+    DjiMotorFeedback  friction_feedback[kFrictionCount];    // +113 (18 B): 摩擦轮双电机（CAN3 0x201–0x202）
+    DjiMotorFeedback  feeder_feedback;                      // +131 (9 B):  拨弹盘单电机（CAN0 0x204）
+    GimbalFeedback    gimbal_feedback[kGimbalCount];        // +140 (52 B): 云台四颗达妙
+
+    // 3. 固件与 OTA 信息
+    uint32_t          fw_version;                           // +192 (4 B):  (dirty<<24)|(major<<16)|(minor<<8)|patch
+    uint32_t          git_hash;                             // +196 (4 B):  Git 8 位短 hash
+    FlashSource       flash_source;                         // +200 (1 B):  0=Unknown, 1=Ota, 2=Manual
+    uint64_t          ota_timestamp;                        // +201 (8 B):  最近一次 OTA 上位机时间戳
+
+    // 4. 尾部对齐填充
+    uint8_t           padding[kInputsPaddingBytes];         // +209 (47 B): 补齐到 256 B
 };
 
 /**
@@ -107,11 +114,17 @@ struct PdoInputs
  */
 struct PdoOutputs
 {
-    CommandHeader  	 header;              						// 偏移 0
-    ChassisCommand 	 chassis_command;     						// 偏移 12
-    GimbalCommand 	 gimbal_command;  							// 偏移 20（四槽力矩 16 B + 每槽 cmd 4 B）
-    FrictionCommand  friction_command;                          // 偏移 40（两颗摩擦轮目标电流 4 B）
-    uint8_t       	 reserved[kOutputsReservedBytes];  			// 补齐到 256 B
+    // 1. 命令帧头
+    CommandHeader     header;                               // +0  (12 B): 魔数/长度/耗时/使能/节点命令
+
+    // 2. 电机控制（DJI 连续，后接达妙云台）
+    ChassisCommand    chassis_command;                      // +12 (8 B):  底盘四轮电流（CAN1 0x200）
+    FrictionCommand   friction_command;                     // +20 (4 B):  摩擦轮电流（CAN3 0x200）
+    FeederCommand     feeder_command;                       // +24 (2 B):  拨弹盘电流（CAN0 0x200 槽 3）
+    GimbalCommand     gimbal_command;                       // +26 (20 B): 云台四槽力矩 + 命令
+
+    // 3. 尾部保留区
+    uint8_t           reserved[kOutputsReservedBytes];      // +46 (210 B): 补齐到 256 B
 };
 
 #pragma pack(pop)

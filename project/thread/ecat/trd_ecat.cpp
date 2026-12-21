@@ -32,6 +32,7 @@ extern "C" {
 #include "imu_raw.hpp"
 #include "chassis.hpp"
 #include "friction.hpp"
+#include "feeder.hpp"
 
 namespace instance::ecat {
 
@@ -74,6 +75,7 @@ using namespace instance::ecat;
 using namespace instance::gimbal;
 using namespace instance::chassis;
 using namespace instance::friction;
+using namespace instance::feeder;
 
 using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
@@ -184,6 +186,16 @@ static void FillInputs(PdoInputs& inputs)
     const auto& friction_fb = friction_.ReadAll();
 
     std::memcpy(inputs.friction_feedback, friction_fb, sizeof(friction_fb));
+
+    // 拨弹盘快照与 PDO 电机反馈块同布局，整块复制
+    static_assert(sizeof  (Feeder::Feedback) == sizeof(DjiMotorFeedback), "feeder slot layout mismatch");
+    static_assert(offsetof(Feeder::Feedback, status)  == offsetof(DjiMotorFeedback, status));
+    static_assert(offsetof(Feeder::Feedback, omega)   == offsetof(DjiMotorFeedback, omega));
+    static_assert(offsetof(Feeder::Feedback, current) == offsetof(DjiMotorFeedback, current));
+
+    const auto& feeder_fb = feeder_.Read();
+
+    std::memcpy(&inputs.feeder_feedback, &feeder_fb, sizeof(feeder_fb));
 }
 
 /**
@@ -272,6 +284,7 @@ static TaskResult Task(void* context)
         DUST_LOG_WRN("ecat: host requested reboot into bootloader");
         chassis_.Publish({});
         friction_.Publish({});
+        feeder_.Publish(0);
         gimbal_.Publish({});
         k_msleep(20);
         // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位回到 Bootloader
@@ -288,12 +301,14 @@ static TaskResult Task(void* context)
 		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
         friction_.Publish(outputs.friction_command.current);
+        feeder_.Publish(outputs.feeder_command.current);
         gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
         friction_.Publish({});
+        feeder_.Publish(0);
         gimbal_.Publish({});
     }
 
