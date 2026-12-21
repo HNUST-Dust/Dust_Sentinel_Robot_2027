@@ -21,6 +21,11 @@ if(CONFIG_DUST_MOD_DEV_CHASSIS)
 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/chassis)
 endif()
 
+if(CONFIG_DUST_MOD_DEV_FRICTION)
+	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/friction/friction.cpp)
+	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/friction)
+endif()
+
 if(CONFIG_DUST_MOD_DEV_GIMBAL)
 	target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal/gimbal.cpp)
 	target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gimbal)

@@ -18,6 +18,7 @@
 #include "ecat_rx_pdo.hpp"
 #include "boot_state.hpp"
 #include "chassis.hpp"
+#include "friction.hpp"
 #include "gimbal.hpp"
 
 namespace instance::ecat {
@@ -71,14 +72,17 @@ static constexpr uint8_t  kDjiMotorCount 	    = chassis::Chassis::kCount;
 // 达妙电机槽数：大 yaw / 小 yaw / 上 pitch / 下 pitch
 static constexpr uint8_t  kGimbalCount  	    = gimbal::Gimbal::kCount;
 
+// 摩擦轮 DJI 电机槽数：CAN3 0x201 / 0x202
+static constexpr uint8_t  kFrictionCount        = friction::Friction::kCount;
+
 // 电机块偏移
 static constexpr uint16_t kGimbalFeedbackOffset = kMotorFeedbackOffset  + sizeof(DjiMotorFeedback) * kDjiMotorCount;
 static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset   + sizeof(ChassisCommand);
 
 // 保留区长度：由总长与已用块推导，不写死
 static constexpr uint16_t kFwVersionOffset      = kGimbalFeedbackOffset + sizeof(GimbalFeedback)   * kGimbalCount;
-static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset - sizeof(uint32_t) * 2 - sizeof(topic::boot_state::FlashSource) - sizeof(uint64_t);
-static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset  - sizeof(GimbalCommand);
+static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwVersionOffset - sizeof(uint32_t) * 2 - sizeof(topic::boot_state::FlashSource) - sizeof(uint64_t) - sizeof(DjiMotorFeedback) * kFrictionCount;
+static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset - sizeof(GimbalCommand) - sizeof(FrictionCommand);
 
 /**
  * @brief TxPDO：下位机 → 上位机，256 B
@@ -94,6 +98,7 @@ struct PdoInputs
     uint32_t                        git_hash;                   // 偏移 169：Git 8 位短 hash
     topic::boot_state::FlashSource  flash_source;               // 偏移 173：0=Unknown, 1=Ota, 2=Manual
     uint64_t                        ota_timestamp;              // 偏移 174：最近一次 OTA 上位机时间戳
+    DjiMotorFeedback                friction_feedback[kFrictionCount]; // 偏移 182：CAN3 摩擦轮 0x201–0x202（18 B）
     uint8_t                         padding[kInputsPaddingBytes]; // 补齐到 256 B
 };
 
@@ -103,8 +108,9 @@ struct PdoInputs
 struct PdoOutputs
 {
     CommandHeader  	 header;              						// 偏移 0
-    ChassisCommand 	 chassis_command;     						// 偏移 11
-    GimbalCommand 	 gimbal_command;  							// 偏移 19（四槽力矩 16 B + 每槽 cmd 4 B）
+    ChassisCommand 	 chassis_command;     						// 偏移 12
+    GimbalCommand 	 gimbal_command;  							// 偏移 20（四槽力矩 16 B + 每槽 cmd 4 B）
+    FrictionCommand  friction_command;                          // 偏移 40（两颗摩擦轮目标电流 4 B）
     uint8_t       	 reserved[kOutputsReservedBytes];  			// 补齐到 256 B
 };
 

@@ -31,19 +31,6 @@ static Thread<> thread_{};
 static Can user_can0{};
 static Can user_can1{};
 static Can user_can3{};
-static k_timer can3_test_timer_{};
-
-static void OnCan3TestTimer(k_timer* timer)
-{
-	(void)timer;
-	static uint32_t seq = 0;
-	const topic::to_can_tx::Message msg {
-		.tx_id   = 0x200,
-		.version = ++seq,
-		.data    = {},
-	};
-	k_msgq_put(&user_can3_msgq, &msg, K_NO_WAIT);
-}
 
 struct CanTxChannel
 {
@@ -143,6 +130,7 @@ bool thread_init()
 
 		channels_[i].can.Init(channels_[i].dev, filter);
 		channels_[i].can.SetRxCallback(channels_[i].rx_cb);
+		
 		DUST_LOG_INF("user_%s ready", channels_[i].name);
 	}
 
@@ -155,8 +143,6 @@ bool thread_init()
  */
 bool thread_start()
 {
-	k_timer_init(&can3_test_timer_, OnCan3TestTimer, nullptr);
-	k_timer_start(&can3_test_timer_, K_MSEC(1000), K_MSEC(1000));
 	thread_.Start(Task, K_NO_WAIT, ThreadPrio::High, nullptr, "can");
 	return true;
 }

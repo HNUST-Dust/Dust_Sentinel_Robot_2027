@@ -15,6 +15,7 @@
 #include <type_traits>
 
 #include "chassis.hpp"
+#include "friction.hpp"
 
 namespace topic::ecat_rx_pdo {
 
@@ -28,6 +29,14 @@ using namespace instance;
 struct ChassisCommand
 {
     int16_t current[chassis::Chassis::kCount];   // 四轮目标电流原始值，槽 0–3 ↔ CAN 0x201–0x204
+};
+
+/**
+ * @brief 摩擦轮电流命令（4 B）：两颗 DJI 控制帧，从站原样转发到 CAN3 0x200
+ */
+struct FrictionCommand
+{
+    int16_t current[friction::Friction::kCount]; // 两颗摩擦轮目标电流原始值，槽 0–1 ↔ CAN3 0x201–0x202
 };
 
 /**
@@ -66,8 +75,10 @@ struct GimbalCommand
 static_assert(sizeof(float) == 4);
 static_assert(sizeof(GimbalCmd) == 1);
 static_assert(sizeof(ChassisCommand) == 8);
+static_assert(sizeof(FrictionCommand) == 4);
 static_assert(sizeof(GimbalCommand) == 20);
 static_assert(std::is_trivially_copyable_v<ChassisCommand>);
+static_assert(std::is_trivially_copyable_v<FrictionCommand>);
 static_assert(std::is_trivially_copyable_v<GimbalCommand>);
 
 } // namespace topic::ecat_rx_pdo

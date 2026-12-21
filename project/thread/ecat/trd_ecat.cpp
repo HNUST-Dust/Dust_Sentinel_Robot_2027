@@ -31,6 +31,7 @@ extern "C" {
 #include "remote_to.hpp"
 #include "imu_raw.hpp"
 #include "chassis.hpp"
+#include "friction.hpp"
 
 namespace instance::ecat {
 
@@ -72,6 +73,7 @@ using namespace instance::imu;
 using namespace instance::ecat;
 using namespace instance::gimbal;
 using namespace instance::chassis;
+using namespace instance::friction;
 
 using Slave = ::ecat::EthercatSlave<PdoOutputs, PdoInputs>;
 
@@ -171,6 +173,17 @@ static void FillInputs(PdoInputs& inputs)
     const auto& gimbal_fb = gimbal_.ReadAll();
 
     std::memcpy(inputs.gimbal_feedback, gimbal_fb, sizeof(gimbal_fb));
+
+    // 摩擦轮快照与 PDO 电机反馈块同布局，整块复制
+    static_assert(sizeof  (Friction::Feedback) == sizeof(DjiMotorFeedback), "friction slot layout mismatch");
+    static_assert(offsetof(Friction::Feedback, status)  == offsetof(DjiMotorFeedback, status));
+    static_assert(offsetof(Friction::Feedback, omega)   == offsetof(DjiMotorFeedback, omega));
+    static_assert(offsetof(Friction::Feedback, current) == offsetof(DjiMotorFeedback, current));
+    static_assert(sizeof  (Friction::Feedback) * Friction::kCount <= sizeof(inputs.friction_feedback), "too many friction slots");
+
+    const auto& friction_fb = friction_.ReadAll();
+
+    std::memcpy(inputs.friction_feedback, friction_fb, sizeof(friction_fb));
 }
 
 /**
@@ -258,6 +271,7 @@ static TaskResult Task(void* context)
 	{
         DUST_LOG_WRN("ecat: host requested reboot into bootloader");
         chassis_.Publish({});
+        friction_.Publish({});
         gimbal_.Publish({});
         k_msleep(20);
         // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位回到 Bootloader
@@ -273,11 +287,13 @@ static TaskResult Task(void* context)
     {
 		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
+        friction_.Publish(outputs.friction_command.current);
         gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
+        friction_.Publish({});
         gimbal_.Publish({});
     }
 
