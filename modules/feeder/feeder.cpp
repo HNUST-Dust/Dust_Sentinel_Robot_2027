@@ -58,7 +58,8 @@ bool Feeder::Init()
 const Feeder::Feedback& Feeder::Read()
 {
     const uint32_t last_us = last_rx_us_;
-    const bool     online  = ready_ && (last_us != 0U) && ((NowUs() - last_us) < (kOnlineAgeMs * 1000U));
+    const int32_t  diff_us = static_cast<int32_t>(NowUs() - last_us);
+    const bool     online  = ready_ && (last_us != 0U) && (diff_us < static_cast<int32_t>(kOnlineAgeMs * 1000U));
     const auto     snap    = motor_.ReadAll();
 
     fb_.status  = online;

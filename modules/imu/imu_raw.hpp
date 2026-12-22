@@ -51,6 +51,8 @@ public:
         irq_unlock(key);
     }
     bool Ready() const { return ready_; }
+    uint32_t LastReadUs() const { return last_read_us_; }
+    uint32_t MaxReadUs()  const { return max_read_us_; }
 
 private:
     icm42688p::Icm42688p    source_;
@@ -64,6 +66,8 @@ private:
 
     Thread<2048>            thread_     {};
     bool                    ready_      = false;
+    uint32_t                last_read_us_ = 0;
+    uint32_t                max_read_us_  = 0;
 
 	static void       OnTick(k_timer* timer);          		// 1 ms 定时器回调：释放信号量
     static bool       OnRetry(void* context);          		// 读失败兜底：吞掉 Retry，不交给默认处置

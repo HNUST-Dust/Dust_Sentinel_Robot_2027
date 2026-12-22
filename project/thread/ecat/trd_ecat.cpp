@@ -27,6 +27,7 @@ extern "C" {
 #include "ethercat.hpp"
 #include "rtl8201f/phy_rtl8201f.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 #include "thread.hpp"
 #include "remote_to.hpp"
 #include "imu_raw.hpp"
@@ -239,11 +240,45 @@ static void OnTick(k_timer* timer)
  * @param context 未使用
  * @return Continue=正常
  */
+static uint32_t last_sem_us_  = 0;
+static uint32_t last_fill_us_ = 0;
+static uint32_t last_poll_us_ = 0;
+static uint32_t last_pub_us_  = 0;
+static uint32_t min_sem_us_   = UINT32_MAX;
+static uint32_t min_fill_us_  = UINT32_MAX;
+static uint32_t min_poll_us_  = UINT32_MAX;
+static uint32_t min_pub_us_   = UINT32_MAX;
+static uint32_t max_sem_us_   = 0;
+static uint32_t max_fill_us_  = 0;
+static uint32_t max_poll_us_  = 0;
+static uint32_t max_pub_us_   = 0;
+
 static TaskResult Task(void* context)
 {
     (void)context;
 
+    const uint32_t imu_seq0 = imu_.ReadAll().seq;
+    const uint32_t t0 = NowUs();
     k_sem_take(&tick_sem_, K_FOREVER);
+    const uint32_t t1 = NowUs();
+    last_sem_us_ = t1 - t0;
+    if (last_sem_us_ < min_sem_us_) min_sem_us_ = last_sem_us_;
+    if (last_sem_us_ > max_sem_us_) max_sem_us_ = last_sem_us_;
+
+    static uint32_t prev_tick_ms = 0;
+    static uint32_t prev_imu_seq = 0;
+    const  uint32_t now_tick_ms  = k_uptime_get_32();
+    if (prev_tick_ms != 0U && (now_tick_ms - prev_tick_ms) > 20U) {
+        DUST_LOG_WRN("ecat stall dt=%ums (sem=%u fill=%u poll=%u pub=%u us, d_imu=%u)",
+                     static_cast<unsigned>(now_tick_ms - prev_tick_ms),
+                     static_cast<unsigned>(last_sem_us_),
+                     static_cast<unsigned>(last_fill_us_),
+                     static_cast<unsigned>(last_poll_us_),
+                     static_cast<unsigned>(last_pub_us_),
+                     static_cast<unsigned>(imu_seq0 - prev_imu_seq));
+    }
+    prev_tick_ms = now_tick_ms;
+    prev_imu_seq = imu_seq0;
 
     PdoInputs  inputs  {};
     PdoOutputs outputs {};
@@ -255,8 +290,16 @@ static TaskResult Task(void* context)
     const unsigned int input_key = irq_lock();
     slave_.SetInputs(inputs);
     irq_unlock(input_key);
+    const uint32_t t2 = NowUs();
+    last_fill_us_ = t2 - t1;
+    if (last_fill_us_ < min_fill_us_) min_fill_us_ = last_fill_us_;
+    if (last_fill_us_ > max_fill_us_) max_fill_us_ = last_fill_us_;
 
     slave_.Poll();
+    const uint32_t t3 = NowUs();
+    last_poll_us_ = t3 - t2;
+    if (last_poll_us_ < min_poll_us_) min_poll_us_ = last_poll_us_;
+    if (last_poll_us_ > max_poll_us_) max_poll_us_ = last_poll_us_;
 
     // 链路状态取门面轮询缓存，不再自己读 MDIO
     const bool link_up = slave_.IsLinkUp(0);
@@ -316,6 +359,11 @@ static TaskResult Task(void* context)
     outputs_ = outputs;
     k_mutex_unlock(&pdo_mutex_);
 
+    const uint32_t t4 = NowUs();
+    last_pub_us_ = t4 - t3;
+    if (last_pub_us_ < min_pub_us_) min_pub_us_ = last_pub_us_;
+    if (last_pub_us_ > max_pub_us_) max_pub_us_ = last_pub_us_;
+
     // 积压时丢弃旧节拍，等待下一拍，防止连续补跑饿死其他线程。
     if (k_sem_count_get(&tick_sem_) > 0) {
         k_sem_reset(&tick_sem_);
@@ -366,5 +414,102 @@ static bool thread_start()
 
 REGISTER_INIT(thread_init, LateInit, High, HaltOnFail, nullptr, "ecat_init");
 REGISTER_THREAD(thread_start, LateThread, ContinueOnFail, "ecat_start");
+
+/**
+ * @brief shell 命令 `dbg`：打印各设备在线与数据更新状态
+ */
+static void CmdDbg(uint8_t* args)
+{
+    (void)args;
+
+    topic::remote_to::Message remote {};
+    (void)zbus_chan_read(&pub_remote_to, &remote, K_NO_WAIT);
+    RemoteFeedback rfb {};
+    rfb.Fill(remote);
+
+    Snapshot imu_snap {};
+    imu_.ReadSnapshot(imu_snap);
+
+    const auto& ch_fb = chassis_.ReadAll();
+    const auto& fr_fb = friction_.ReadAll();
+    const auto& fd_fb    = feeder_.Read();
+    const auto& gb_fb = gimbal_.ReadAll();
+
+    PdoOutputs out {};
+    GetOutputs(out);
+    const uint32_t ecat_age = k_uptime_get_32() - last_command_ms_;
+
+    DUST_LOG_RAW("=== DEVICE FEEDBACK ===");
+    DUST_LOG_RAW("ecat_us  : min=(%u,%u,%u,%u) last=(%u,%u,%u,%u) max=(%u,%u,%u,%u)",
+                 static_cast<unsigned>(min_sem_us_),
+                 static_cast<unsigned>(min_fill_us_),
+                 static_cast<unsigned>(min_poll_us_),
+                 static_cast<unsigned>(min_pub_us_),
+                 static_cast<unsigned>(last_sem_us_),
+                 static_cast<unsigned>(last_fill_us_),
+                 static_cast<unsigned>(last_poll_us_),
+                 static_cast<unsigned>(last_pub_us_),
+                 static_cast<unsigned>(max_sem_us_),
+                 static_cast<unsigned>(max_fill_us_),
+                 static_cast<unsigned>(max_poll_us_),
+                 static_cast<unsigned>(max_pub_us_));
+    DUST_LOG_RAW("imu_us   : last=%u max=%u",
+                 static_cast<unsigned>(imu_.LastReadUs()),
+                 static_cast<unsigned>(imu_.MaxReadUs()));
+    DUST_LOG_RAW("remote   : seq=%u cx=%.2f cy=%.2f yaw=%.2f pit=%.2f ctl=0x%x",
+                 static_cast<unsigned>(rfb.source_seq),
+                 static_cast<double>(rfb.axis[0]),
+                 static_cast<double>(rfb.axis[1]),
+                 static_cast<double>(rfb.axis[2]),
+                 static_cast<double>(rfb.axis[3]),
+                 static_cast<unsigned>(rfb.controls));
+    DUST_LOG_RAW("imu      : seq=%u gyro=(%.2f,%.2f,%.2f) acc=(%.2f,%.2f,%.2f)",
+                 static_cast<unsigned>(imu_snap.seq),
+                 static_cast<double>(imu_snap.gyro[0]),
+                 static_cast<double>(imu_snap.gyro[1]),
+                 static_cast<double>(imu_snap.gyro[2]),
+                 static_cast<double>(imu_snap.accel[0]),
+                 static_cast<double>(imu_snap.accel[1]),
+                 static_cast<double>(imu_snap.accel[2]));
+    DUST_LOG_RAW("ecat     : link=%u al=0x%02x sm2=%u flags=%u age=%ums",
+                 static_cast<unsigned>(slave_.IsLinkUp(0)),
+                 static_cast<unsigned>(slave_.State()),
+                 static_cast<unsigned>(last_sm2_count_),
+                 static_cast<unsigned>(out.header.flags),
+                 static_cast<unsigned>(ecat_age));
+    for (uint8_t i = 0; i < Chassis::kCount; ++i) {
+        DUST_LOG_RAW("chassis[%u]: st=%u omg=%.2f cur=%.2f cmd=%d",
+                     static_cast<unsigned>(i),
+                     static_cast<unsigned>(ch_fb[i].status),
+                     static_cast<double>(ch_fb[i].omega),
+                     static_cast<double>(ch_fb[i].current),
+                     static_cast<int>(out.chassis_command.current[i]));
+    }
+    for (uint8_t i = 0; i < Friction::kCount; ++i) {
+        DUST_LOG_RAW("frict[%u]  : st=%u omg=%.2f cur=%.2f cmd=%d",
+                     static_cast<unsigned>(i),
+                     static_cast<unsigned>(fr_fb[i].status),
+                     static_cast<double>(fr_fb[i].omega),
+                     static_cast<double>(fr_fb[i].current),
+                     static_cast<int>(out.friction_command.current[i]));
+    }
+    DUST_LOG_RAW("feeder   : st=%u omg=%.2f cur=%.2f cmd=%d",
+                 static_cast<unsigned>(fd_fb.status),
+                 static_cast<double>(fd_fb.omega),
+                 static_cast<double>(fd_fb.current),
+                 static_cast<int>(out.feeder_command.current));
+    for (uint8_t i = 0; i < Gimbal::kCount; ++i) {
+        DUST_LOG_RAW("gimbal[%u] : st=%u pos=%.2f omg=%.2f tor=%.2f cmd=(%.2f,c=%u)",
+                     static_cast<unsigned>(i),
+                     static_cast<unsigned>(gb_fb[i].status),
+                     static_cast<double>(gb_fb[i].position),
+                     static_cast<double>(gb_fb[i].omega),
+                     static_cast<double>(gb_fb[i].torque),
+                     static_cast<double>(out.gimbal_command.torque[i]),
+                     static_cast<unsigned>(out.gimbal_command.cmd[i]));
+    }
+}
+
+REGISTER_SHELL_CMD("dbg", "show device update status", CmdDbg);
 
 } // namespace thread::ecat

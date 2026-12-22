@@ -17,6 +17,7 @@
 #include "gimbal.hpp"
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
+#include "log.hpp"
 #include "to_can_tx.hpp"
 #include "ecat_rx_pdo.hpp"
 #include "angle.hpp"
@@ -86,11 +87,21 @@ bool Gimbal::Init(const SlotConfig (&cfg)[kCount])
  */
 uint16_t Gimbal::AgeMs(uint8_t slot) const
 {
-    if (slot >= kCount || last_rx_us_[slot] == 0) {
+    if (slot >= kCount) {
         return UINT16_MAX;
     }
 
-    const uint32_t age = (NowUs() - last_rx_us_[slot]) / 1000u;
+    const uint32_t last_us = last_rx_us_[slot];
+    if (last_us == 0) {
+        return UINT16_MAX;
+    }
+
+    const int32_t diff = static_cast<int32_t>(NowUs() - last_us);
+    if (diff <= 0) {
+        return 0;
+    }
+
+    const uint32_t age = static_cast<uint32_t>(diff) / 1000u;
 
     return static_cast<uint16_t>(age > UINT16_MAX ? UINT16_MAX : age);
 }
@@ -116,6 +127,12 @@ const Gimbal::Feedback (&Gimbal::ReadAll())[Gimbal::kCount]
             } else {
                 state = DmState::Error;
             }
+        }
+
+        if (fb_[i].status != DmState::Unpowered && state == DmState::Unpowered) {
+            DUST_LOG_WRN("gimbal[%u] timeout age=%ums t=%u", static_cast<unsigned>(i), static_cast<unsigned>(AgeMs(i)), static_cast<unsigned>(k_uptime_get_32()));
+        } else if (fb_[i].status == DmState::Unpowered && state != DmState::Unpowered && last_rx_us_[i] != 0U) {
+            DUST_LOG_INF("gimbal[%u] back st=%u t=%u", static_cast<unsigned>(i), static_cast<unsigned>(state), static_cast<unsigned>(k_uptime_get_32()));
         }
 
         fb_[i].status   = state;
@@ -170,7 +187,9 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT);
+    if (k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT) != 0) {
+        DUST_LOG_ERR("gimbal[%u] torque msgq full id=0x%x", static_cast<unsigned>(slot), static_cast<unsigned>(msg.tx_id));
+    }
 }
 
 /**
@@ -200,7 +219,8 @@ void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
                 SendCmd(i, DmMotor::Cmd::SaveZero);
                 break;                                          // 设零：发保存零点命令帧
             default:
-                break;                                          // 非法值：按无命令处理
+                PublishTorque(i, 0.0f);
+                break;                                          // 无命令/失联：发 0 力矩 MIT 帧触发反馈
         }
     }
 }
@@ -227,7 +247,9 @@ void Gimbal::SendCmd(uint8_t slot, DmMotor::Cmd cmd)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT);
+    if (k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT) != 0) {
+        DUST_LOG_ERR("gimbal[%u] cmd msgq full id=0x%x", static_cast<unsigned>(slot), static_cast<unsigned>(msg.tx_id));
+    }
 }
 
 } // namespace instance::gimbal

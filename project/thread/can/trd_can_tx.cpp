@@ -1,9 +1,9 @@
 /**
  * @file trd_can_tx.cpp
  * @author qingyu
- * @brief CAN TX 线程——阻塞等待两路队列并按就绪事件发送
- * @version 0.3
- * @date 2026-11-18
+ * @brief CAN TX 线程——can0 / can1 / can3 三路独立线程阻塞等各自队列并发送
+ * @version 0.4
+ * @date 2026-12-22
  *
  * @copyright Copyright (c) 2026
  *
@@ -13,6 +13,12 @@
 #include <cstring>
 #include <cstddef>
 #include <zephyr/kernel.h>
+
+extern "C" {
+#include "hpm_soc.h"
+#include "hpm_mcan_drv.h"
+}
+
 #include "thread.hpp"
 #include "Init_entry.hpp"
 #include "to_can_tx.hpp"
@@ -26,7 +32,7 @@ namespace thread::can {
 
 // k_msgq vs zbus：zbus 多个发布者共用一个 channel 会互相覆盖；
 // k_msgq 内部拷贝数据，多 put 一 get 天然支持多发布者，且满时丢帧不阻塞。
-static Thread<> thread_{};
+// 每路 CAN 独立发送线程 + K_NO_WAIT 非阻塞发送，防止单路总线异常拖累其余总线。
 
 static Can user_can0{};
 static Can user_can1{};
@@ -34,78 +40,63 @@ static Can user_can3{};
 
 struct CanTxChannel
 {
+	Thread<2048>    thread {};
 	Can&            can;
 	k_msgq*         msgq;
 	const char*     name;
 	const device*   dev;
+	MCAN_Type*      base;
 	Can::RxCallback rx_cb;
 	uint32_t        last_tx_err_ms = 0;
 };
 
 static CanTxChannel channels_[] {
-	{ user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), user_can0_rx_callback },
-	{ user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), user_can1_rx_callback },
-	{ user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), user_can3_rx_callback },
+	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
+	{ {}, user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), HPM_MCAN1, user_can1_rx_callback },
+	{ {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback },
 };
 
 static constexpr std::size_t kCanCount = sizeof(channels_) / sizeof(channels_[0]);
-static k_poll_event events_[kCanCount] {};
 
 /**
- * @brief 处理已就绪通道中的待发送消息
- * @param channel 对应的 CAN 实例、发送队列和日志名称
- */
-static void SendPending(CanTxChannel& channel)
-{
-	topic::to_can_tx::Message msg{};
-
-	while (k_msgq_get(channel.msgq, &msg, K_NO_WAIT) == 0)
-	{
-		can_frame tx {
-			.id = msg.tx_id,
-			.dlc = 8,
-		};
-
-		std::memcpy(tx.data, msg.data, 8);
-
-		if (!channel.can.Send(&tx, K_MSEC(1))) 
-		{
-			constexpr uint32_t kTxErrLogIntervalMs = 10000;
-			const     uint32_t now_ms = k_uptime_get_32();
-			
-			if ((now_ms - channel.last_tx_err_ms) >= kTxErrLogIntervalMs) {
-				channel.last_tx_err_ms = now_ms;
-				DUST_LOG_ERR("%s tx fail id=0x%x", channel.name, static_cast<unsigned>(tx.id));
-			}
-			channel.can.Recover();                          // bus-off 则 stop+start 恢复
-		}
-	}
-}
-
-/**
- * @brief 阻塞等待两路发送队列，仅处理本次就绪的消息
- * @param context 未使用
- * @return Continue=本轮就绪队列处理结束
+ * @brief 单路 CAN 发送线程任务：阻塞等待本路队列，非阻塞发送并处理 bus-off 恢复
+ * @param context 对应的 CanTxChannel 指针
+ * @return Continue=本帧发送结束
  */
 static TaskResult Task(void* context)
 {
-	(void)context;
+	auto* channel = static_cast<CanTxChannel*>(context);
+	topic::to_can_tx::Message msg{};
 
-	for (auto& event : events_) {
-		event.state = K_POLL_STATE_NOT_READY;
-	}
-
-	const int ret = k_poll(events_, static_cast<int>(kCanCount), K_FOREVER);
-	if (ret != 0) {
-		DUST_LOG_ERR("can poll fail ret=%d", ret);
+	if (k_msgq_get(channel->msgq, &msg, K_FOREVER) != 0) {
 		return TaskResult::Continue;
 	}
 
-	for (std::size_t i = 0; i < kCanCount; ++i)
-	{
-		if (events_[i].state == K_POLL_STATE_MSGQ_DATA_AVAILABLE) {
-			SendPending(channels_[i]);
+	bool tx_ok = false;
+
+	if ((channel->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U) {
+		const uint32_t free_mask = (~channel->base->TXBRP) & 0xFFFFU;
+		if (free_mask != 0U) {
+			const uint32_t slot = static_cast<uint32_t>(__builtin_ctz(free_mask));
+			mcan_tx_frame_t mcan_tx {};
+			mcan_tx.std_id = msg.tx_id;
+			mcan_tx.dlc    = 8U;
+			std::memcpy(mcan_tx.data_8, msg.data, 8);
+			tx_ok = (mcan_transmit_via_txbuf_nonblocking(channel->base, slot, &mcan_tx) == status_success);
 		}
+	}
+
+	if (!tx_ok)
+	{
+		constexpr uint32_t kTxErrLogIntervalMs = 10000;
+		const     uint32_t now_ms = k_uptime_get_32();
+
+		if ((now_ms - channel->last_tx_err_ms) >= kTxErrLogIntervalMs) {
+			channel->last_tx_err_ms = now_ms;
+			DUST_LOG_ERR("%s tx fail id=0x%x", channel->name, static_cast<unsigned>(msg.tx_id));
+		}
+		channel->can.Recover();                         // bus-off 则 stop+start 恢复
+		k_msleep(1);
 	}
 
 	return TaskResult::Continue;
@@ -119,10 +110,8 @@ bool thread_init()
 {
 	const can_filter filter { .id = 0, .mask = 0, .flags = 0 };
 
-	for (std::size_t i = 0; i < kCanCount; ++i) 
+	for (std::size_t i = 0; i < kCanCount; ++i)
 	{
-		k_poll_event_init(&events_[i], K_POLL_TYPE_MSGQ_DATA_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, channels_[i].msgq);
-
 		if (!device_is_ready(channels_[i].dev)) {
 			DUST_LOG_ERR("user_%s not ready", channels_[i].name);
 			return false;
@@ -130,7 +119,7 @@ bool thread_init()
 
 		channels_[i].can.Init(channels_[i].dev, filter);
 		channels_[i].can.SetRxCallback(channels_[i].rx_cb);
-		
+
 		DUST_LOG_INF("user_%s ready", channels_[i].name);
 	}
 
@@ -138,12 +127,14 @@ bool thread_init()
 }
 
 /**
- * @brief 启动 CAN TX 线程
+ * @brief 启动三路独立 CAN TX 线程
  * @return true=成功
  */
 bool thread_start()
 {
-	thread_.Start(Task, K_NO_WAIT, ThreadPrio::High, nullptr, "can");
+	for (std::size_t i = 0; i < kCanCount; ++i) {
+		channels_[i].thread.Start(Task, K_NO_WAIT, ThreadPrio::High, &channels_[i], channels_[i].name);
+	}
 	return true;
 }
 
