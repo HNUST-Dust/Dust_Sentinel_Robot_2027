@@ -132,8 +132,6 @@ TaskResult Imu::Task(void* context)
 
     k_sem_take(&self->tick_sem_, K_FOREVER);
 
-    const uint32_t t0 = NowUs();
-
     // 1kHz 运行期直读 HPM_SPI3 寄存器，绕过 Zephyr spi_transceive_dt 锁与信号量开销
     spi_control_config_t ctrl {};
     spi_master_get_default_control_config(&ctrl);
@@ -183,11 +181,6 @@ TaskResult Imu::Task(void* context)
     }
 
     const uint32_t tick_us = NowUs();
-    const uint32_t read_us = tick_us - t0;
-    self->last_read_us_ = read_us;
-    if (read_us > self->max_read_us_) {
-        self->max_read_us_ = read_us;
-    }
 
     const unsigned int key = irq_lock();
 	{
