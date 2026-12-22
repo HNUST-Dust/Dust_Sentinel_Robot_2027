@@ -156,11 +156,12 @@ TaskResult Imu::Task(void* context)
         return TaskResult::Retry;
     }
 
-    constexpr float kAccelSens = (16.0f / 32768.0f) * 9.8f;
+    constexpr float kAccelSens = (16.0f / 32768.0f)   * 9.8f;
     constexpr float kGyroSens  = (2000.0f / 32768.0f) * 0.017453292519943295f;
     const uint8_t* m = &rx_motion[1];
 
-    for (uint8_t axis = 0; axis < 3; ++axis) {
+    for (uint8_t axis = 0; axis < 3; ++axis) 
+	{
         const int16_t a = static_cast<int16_t>((static_cast<uint16_t>(m[axis * 2]) << 8) | m[axis * 2 + 1]);
         const int16_t g = static_cast<int16_t>((static_cast<uint16_t>(m[6 + axis * 2]) << 8) | m[6 + axis * 2 + 1]);
         self->sample_.accel[axis] = static_cast<float>(a) * kAccelSens;
@@ -168,7 +169,9 @@ TaskResult Imu::Task(void* context)
     }
 
     static uint32_t heater_div = 0;
-    if (++heater_div >= 10) {
+	
+    if (++heater_div >= 10) 
+	{
         heater_div = 0;
         uint8_t tx_temp[3] { 0x22 | 0x80, 0, 0 };       // kTempH | kReadFlag
         uint8_t rx_temp[3] {};

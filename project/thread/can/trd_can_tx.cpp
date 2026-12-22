@@ -74,8 +74,16 @@ static TaskResult Task(void* context)
 
 	bool tx_ok = false;
 
-	if ((channel->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U) {
-		const uint32_t free_mask = (~channel->base->TXBRP) & 0xFFFFU;
+	if ((channel->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U) 
+	{
+		constexpr uint32_t kTxBufMask = (1U << 4) - 1U;				// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
+		uint32_t free_mask = (~channel->base->TXBRP) & kTxBufMask;
+
+		if (free_mask == 0U) {
+			k_usleep(500);
+			free_mask = (~channel->base->TXBRP) & kTxBufMask;
+		}
+
 		if (free_mask != 0U) {
 			const uint32_t slot = static_cast<uint32_t>(__builtin_ctz(free_mask));
 			mcan_tx_frame_t mcan_tx {};
@@ -96,7 +104,6 @@ static TaskResult Task(void* context)
 			DUST_LOG_ERR("%s tx fail id=0x%x", channel->name, static_cast<unsigned>(msg.tx_id));
 		}
 		channel->can.Recover();                         // bus-off 则 stop+start 恢复
-		k_msleep(1);
 	}
 
 	return TaskResult::Continue;
