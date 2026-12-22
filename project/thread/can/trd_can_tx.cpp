@@ -79,6 +79,14 @@ static TaskResult Task(void* context)
 		constexpr uint32_t kTxBufMask = (1U << 4) - 1U;				// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
 		uint32_t free_mask = (~channel->base->TXBRP) & kTxBufMask;
 
+		if (free_mask == 0U && channel != &channels_[2]) {
+			const uint32_t wait_start = k_cycle_get_32();
+			const uint32_t wait_limit = k_us_to_cyc_ceil32(150U);
+			while (free_mask == 0U && (k_cycle_get_32() - wait_start) < wait_limit) {
+				free_mask = (~channel->base->TXBRP) & kTxBufMask;
+			}
+		}
+
 		if (free_mask == 0U) {
 			k_usleep(500);
 			free_mask = (~channel->base->TXBRP) & kTxBufMask;
