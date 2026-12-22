@@ -201,7 +201,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
  * @brief 按每槽命令状态下发：None 不发 / Normal 力矩 / Enable·Disable 命令帧
  * @param cmd 四槽目标力矩 + 每槽命令状态
  */
-void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
+void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd, bool host_alive)
 {
     if (!ready_) {
         return;
@@ -209,6 +209,15 @@ void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd)
 
     for (uint8_t i = 0; i < kCount; ++i)
     {
+        if (!host_alive) {
+            if (fb_[i].status == DmState::Enabled) {
+                SendCmd(i, DmMotor::Cmd::Disable);
+            } else {
+                PublishTorque(i, 0.0f);
+            }
+            continue;
+        }
+
         switch (cmd.cmd[i])
         {
             case ecat_rx_pdo::GimbalCmd::Normal:

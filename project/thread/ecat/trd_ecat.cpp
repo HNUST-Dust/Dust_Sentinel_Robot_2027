@@ -286,7 +286,7 @@ static TaskResult Task(void* context)
         chassis_.Publish({});
         friction_.Publish({});
         feeder_.Publish(0);
-        gimbal_.Publish({});
+        gimbal_.Publish({}, false);
         k_msleep(20);
         // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位回到 Bootloader
         ppor_reset_mask_set_source_enable(HPM_PPOR, ppor_reset_software);
@@ -295,7 +295,15 @@ static TaskResult Task(void* context)
         }
     }
 
-    const bool ctrl_allowed = DecodeCommand(outputs, sm2_count, operational);
+    const bool host_offline_cmd = operational && outputs.header.magic == kCommandMagic && outputs.header.node_cmd == 2U;
+
+    static bool prev_host_offline_cmd = false;
+    if (host_offline_cmd && !prev_host_offline_cmd) {
+        DUST_LOG_WRN("ecat: host offline (node_cmd=2), disabling gimbal");
+    }
+    prev_host_offline_cmd = host_offline_cmd;
+
+    const bool ctrl_allowed = !host_offline_cmd && DecodeCommand(outputs, sm2_count, operational);
 
     if (ctrl_allowed)
     {
@@ -310,7 +318,7 @@ static TaskResult Task(void* context)
         chassis_.Publish({});
         friction_.Publish({});
         feeder_.Publish(0);
-        gimbal_.Publish({});
+        gimbal_.Publish({}, false);
     }
 
     k_mutex_lock(&pdo_mutex_, K_FOREVER);

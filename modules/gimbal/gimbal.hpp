@@ -67,7 +67,7 @@ public:
     uint16_t AgeMs(uint8_t slot) const;                      		// 距该槽最近一次反馈的 ms
 	
     void OnRx(uint8_t slot, uint8_t* data);                  		// CAN 接收（ISR 上下文）
-    void Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd);  	// 按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令
+    void Publish(const ::topic::ecat_rx_pdo::GimbalCommand& cmd, bool host_alive = true);  // host_alive=false 且电机使能时自动发失能
     void SendCmd(uint8_t slot, DmMotor::Cmd cmd);            		// 按槽发送使能/失能等命令帧
 
 private:

@@ -54,7 +54,7 @@ struct CommandHeader
     uint16_t byte_length;              // 整帧长度，必须 256
     uint32_t compute_time_us;          // 主站控制计算耗时，诊断用
     bool     flags;                    // 允许发送控制指令（true = 允许）
-    uint8_t  node_cmd;                 // 节点控制：0=正常，1=软复位进入 Bootloader
+    uint8_t  node_cmd;                 // 节点控制：0=正常，1=软复位进入 Bootloader，2=上位机退出下线
 };
 
 using namespace topic::ecat_tx_pdo;
