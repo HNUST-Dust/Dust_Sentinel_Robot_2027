@@ -29,11 +29,23 @@ constexpr float kRadToDeg = 57.2957795f;		// 弧度转度
  */
 inline float WrapRad(float rad)
 {
-    rad = std::fmod(rad + kPi, kTwoPi);
-    if (rad < 0.0f) {
+    if (!std::isfinite(rad)) {
+        return 0.0f;
+    }
+    if (rad > 100.0f || rad < -100.0f) {
+        rad = std::fmod(rad + kPi, kTwoPi);
+        if (rad < 0.0f) {
+            rad += kTwoPi;
+        }
+        return rad - kPi;
+    }
+    while (rad > kPi) {
+        rad -= kTwoPi;
+    }
+    while (rad < -kPi) {
         rad += kTwoPi;
     }
-    return rad - kPi;
+    return rad;
 }
 
 /**

@@ -39,7 +39,6 @@ namespace instance::ecat {
 
 namespace {
 
-K_MUTEX_DEFINE(pdo_mutex_);
 PdoOutputs outputs_ {};
 PdoInputs  inputs_  {};
 
@@ -51,9 +50,9 @@ PdoInputs  inputs_  {};
  */
 void GetOutputs(PdoOutputs& outputs)
 {
-    k_mutex_lock(&pdo_mutex_, K_FOREVER);
+    const unsigned int key = irq_lock();
     outputs = outputs_;
-    k_mutex_unlock(&pdo_mutex_);
+    irq_unlock(key);
 }
 
 /**
@@ -88,9 +87,10 @@ static k_timer      tick_timer_ {};
 static k_sem        tick_sem_   {};
 static instance::boot_confirm::BootConfirm boot_confirm_ {};
 
-static uint32_t feedback_seq_    = 0;                 // 回传帧序号
-static uint32_t last_sm2_count_  = 0;                 // 最近一次 SM2 收帧计数
-static uint32_t last_command_ms_ = 0;                 // 最近一次有效命令时间 ms
+static uint32_t feedback_seq_       = 0;              // 回传帧序号
+static uint32_t last_sm2_count_     = 0;              // 最近一次 SM2 收帧计数
+static uint32_t last_command_ms_    = 0;              // 最近一次有效命令时间 ms
+static uint32_t last_sm2_wakeup_ms_ = 0;              // 最近一次 SM2 中断唤醒时间 ms
 
 static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数据
 
@@ -226,13 +226,24 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 }
 
 /**
- * @brief 1 ms 定时器回调，唤醒 EtherCAT 线程
+ * @brief SM2 输出到达回调（PDI ISR 上下文）：直接唤醒 EtherCAT 线程
+ */
+static void OnSm2Output()
+{
+    last_sm2_wakeup_ms_ = k_uptime_get_32();
+    k_sem_give(&tick_sem_);
+}
+
+/**
+ * @brief 1 ms 定时器回调：仅在 SM2 超过 2 ms 未到达时作为保活与超时检测兜底
  * @param timer 定时器实例
  */
 static void OnTick(k_timer* timer)
 {
     (void)timer;
-    k_sem_give(&tick_sem_);
+    if ((k_uptime_get_32() - last_sm2_wakeup_ms_) >= 2U) {
+        k_sem_give(&tick_sem_);
+    }
 }
 
 /**
@@ -321,14 +332,9 @@ static TaskResult Task(void* context)
         gimbal_.Publish({}, false);
     }
 
-    k_mutex_lock(&pdo_mutex_, K_FOREVER);
+    const unsigned int out_key = irq_lock();
     outputs_ = outputs;
-    k_mutex_unlock(&pdo_mutex_);
-
-    // 积压时丢弃旧节拍，等待下一拍，防止连续补跑饿死其他线程。
-    if (k_sem_count_get(&tick_sem_) > 0) {
-        k_sem_reset(&tick_sem_);
-    }
+    irq_unlock(out_key);
 
     return TaskResult::Continue;
 }
@@ -350,7 +356,7 @@ static bool thread_init()
         return false;
     }
 
-    if (!slave_.Init(&esc_, phys, UpdateInputs)) {
+    if (!slave_.Init(&esc_, phys, UpdateInputs, OnSm2Output)) {
         DUST_LOG_ERR("ecat: init failed");
         return false;
     }
@@ -401,6 +407,7 @@ static void CmdDbg(uint8_t* args)
     const uint32_t ecat_age = k_uptime_get_32() - last_command_ms_;
 
     DUST_LOG_RAW("=== DEVICE FEEDBACK ===");
+	
     DUST_LOG_RAW("remote   : seq=%u cx=%.2f cy=%.2f yaw=%.2f pit=%.2f ctl=0x%x",
                  static_cast<unsigned>(rfb.source_seq),
                  static_cast<double>(rfb.axis[0]),
@@ -422,7 +429,9 @@ static void CmdDbg(uint8_t* args)
                  static_cast<unsigned>(last_sm2_count_),
                  static_cast<unsigned>(out.header.flags),
                  static_cast<unsigned>(ecat_age));
-    for (uint8_t i = 0; i < Chassis::kCount; ++i) {
+
+    for (uint8_t i = 0; i < Chassis::kCount; ++i) 
+	{
         DUST_LOG_RAW("chassis[%u]: st=%u omg=%.2f cur=%.2f cmd=%d",
                      static_cast<unsigned>(i),
                      static_cast<unsigned>(ch_fb[i].status),
@@ -430,7 +439,9 @@ static void CmdDbg(uint8_t* args)
                      static_cast<double>(ch_fb[i].current),
                      static_cast<int>(out.chassis_command.current[i]));
     }
-    for (uint8_t i = 0; i < Friction::kCount; ++i) {
+
+    for (uint8_t i = 0; i < Friction::kCount; ++i) 
+	{
         DUST_LOG_RAW("frict[%u]  : st=%u omg=%.2f cur=%.2f cmd=%d",
                      static_cast<unsigned>(i),
                      static_cast<unsigned>(fr_fb[i].status),
@@ -438,12 +449,15 @@ static void CmdDbg(uint8_t* args)
                      static_cast<double>(fr_fb[i].current),
                      static_cast<int>(out.friction_command.current[i]));
     }
+
     DUST_LOG_RAW("feeder   : st=%u omg=%.2f cur=%.2f cmd=%d",
                  static_cast<unsigned>(fd_fb.status),
                  static_cast<double>(fd_fb.omega),
                  static_cast<double>(fd_fb.current),
                  static_cast<int>(out.feeder_command.current));
-    for (uint8_t i = 0; i < Gimbal::kCount; ++i) {
+				
+    for (uint8_t i = 0; i < Gimbal::kCount; ++i) 
+	{
         DUST_LOG_RAW("gimbal[%u] : st=%u pos=%.2f omg=%.2f tor=%.2f cmd=(%.2f,c=%u)",
                      static_cast<unsigned>(i),
                      static_cast<unsigned>(gb_fb[i].status),

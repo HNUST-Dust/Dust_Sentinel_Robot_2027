@@ -20,6 +20,7 @@ extern "C" {
 }
 
 #include "thread.hpp"
+#include "trd_can_tx.hpp"
 #include "Init_entry.hpp"
 #include "to_can_tx.hpp"
 #include "can.hpp"
@@ -47,14 +48,87 @@ struct CanTxChannel
 	const device*   dev;
 	MCAN_Type*      base;
 	Can::RxCallback rx_cb;
+	k_mutex         tx_mutex {};
 	uint32_t        last_tx_err_ms = 0;
 };
+
+static constexpr uint32_t kTxBufMask = (1U << 4) - 1U;	// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
 
 static CanTxChannel channels_[] {
 	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
 	{ {}, user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), HPM_MCAN1, user_can1_rx_callback },
 	{ {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback },
 };
+
+/**
+ * @brief 按发送队列指针查找对应的 CAN 通道实例
+ * @param msgq 队列指针（&user_can0_msgq / &user_can1_msgq / &user_can3_msgq）
+ * @return 匹配的通道指针，未找到返回 nullptr
+ */
+static CanTxChannel* FindChannel(k_msgq* msgq)
+{
+	for (auto& ch : channels_) {
+		if (ch.msgq == msgq) {
+			return &ch;
+		}
+	}
+	return nullptr;
+}
+
+/**
+ * @brief 检查 TXBRP 空闲槽并直接写入一帧标准数据帧到 MCAN 硬件 TX buffer
+ * @note 调用方必须持有 ch->tx_mutex，避免调用线程与后台兜底线程争用同一槽位
+ * @param ch    目标通道
+ * @param tx_id 标准帧 CAN ID
+ * @param data  8 字节负载
+ * @return true=写入并触发发送成功，false=4 个硬件槽全满或硬件拒绝
+ */
+static bool TryWriteTxBuf(CanTxChannel* ch, uint16_t tx_id, const uint8_t data[8])
+{
+	const uint32_t free_mask = (~ch->base->TXBRP) & kTxBufMask;
+	if (free_mask == 0U) {
+		return false;
+	}
+
+	const uint32_t slot = static_cast<uint32_t>(__builtin_ctz(free_mask));
+	
+	mcan_tx_frame_t mcan_tx {};
+	mcan_tx.std_id = tx_id;
+	mcan_tx.dlc    = 8U;
+	std::memcpy(mcan_tx.data_8, data, 8);
+
+	return mcan_transmit_via_txbuf_nonblocking(ch->base, slot, &mcan_tx) == status_success;
+}
+
+/**
+ * @brief 快路径发送：兜底队列为空且硬件槽有空时直写寄存器，否则入队交由后台线程兜底
+ * @param msgq    目标通道队列
+ * @param tx_id   标准帧 CAN ID
+ * @param data    8 字节负载
+ * @param version 可选序号（仅兜底入队时携带）
+ * @return true=已直写或已成功入队，false=兜底队列已满
+ */
+bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t version)
+{
+	CanTxChannel* ch = FindChannel(msgq);
+	if (ch != nullptr && k_msgq_num_used_get(ch->msgq) == 0U && (ch->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U)
+	{
+		if (k_mutex_lock(&ch->tx_mutex, K_NO_WAIT) == 0) 
+		{
+			const bool direct_ok = (k_msgq_num_used_get(ch->msgq) == 0U) && TryWriteTxBuf(ch, tx_id, data);
+			k_mutex_unlock(&ch->tx_mutex);
+			if (direct_ok) {
+				return true;
+			}
+		}
+	}
+
+	topic::to_can_tx::Message msg {};
+	msg.tx_id   = tx_id;
+	msg.version = version;
+	std::memcpy(msg.data, data, 8);
+	return k_msgq_put(msgq, &msg, K_NO_WAIT) == 0;
+}
 
 static constexpr std::size_t kCanCount = sizeof(channels_) / sizeof(channels_[0]);
 
@@ -76,29 +150,32 @@ static TaskResult Task(void* context)
 
 	if ((channel->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U) 
 	{
-		constexpr uint32_t kTxBufMask = (1U << 4) - 1U;				// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
-		uint32_t free_mask = (~channel->base->TXBRP) & kTxBufMask;
+		k_mutex_lock(&channel->tx_mutex, K_FOREVER);
+		tx_ok = TryWriteTxBuf(channel, msg.tx_id, msg.data);
+		k_mutex_unlock(&channel->tx_mutex);
 
-		if (free_mask == 0U && channel != &channels_[2]) {
+		if (!tx_ok && channel != &channels_[2]) 
+		{
 			const uint32_t wait_start = k_cycle_get_32();
 			const uint32_t wait_limit = k_us_to_cyc_ceil32(150U);
-			while (free_mask == 0U && (k_cycle_get_32() - wait_start) < wait_limit) {
-				free_mask = (~channel->base->TXBRP) & kTxBufMask;
+
+			while (!tx_ok && (k_cycle_get_32() - wait_start) < wait_limit) 
+			{
+				if (((~channel->base->TXBRP) & kTxBufMask) != 0U) 
+				{
+					k_mutex_lock(&channel->tx_mutex, K_FOREVER);
+					tx_ok = TryWriteTxBuf(channel, msg.tx_id, msg.data);
+					k_mutex_unlock(&channel->tx_mutex);
+				}
 			}
 		}
 
-		if (free_mask == 0U) {
+		if (!tx_ok) 
+		{
 			k_usleep(500);
-			free_mask = (~channel->base->TXBRP) & kTxBufMask;
-		}
-
-		if (free_mask != 0U) {
-			const uint32_t slot = static_cast<uint32_t>(__builtin_ctz(free_mask));
-			mcan_tx_frame_t mcan_tx {};
-			mcan_tx.std_id = msg.tx_id;
-			mcan_tx.dlc    = 8U;
-			std::memcpy(mcan_tx.data_8, msg.data, 8);
-			tx_ok = (mcan_transmit_via_txbuf_nonblocking(channel->base, slot, &mcan_tx) == status_success);
+			k_mutex_lock(&channel->tx_mutex, K_FOREVER);
+			tx_ok = TryWriteTxBuf(channel, msg.tx_id, msg.data);
+			k_mutex_unlock(&channel->tx_mutex);
 		}
 	}
 
@@ -132,6 +209,7 @@ bool thread_init()
 			return false;
 		}
 
+		k_mutex_init(&channels_[i].tx_mutex);
 		channels_[i].can.Init(channels_[i].dev, filter);
 		channels_[i].can.SetRxCallback(channels_[i].rx_cb);
 

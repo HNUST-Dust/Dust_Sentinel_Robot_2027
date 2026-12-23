@@ -14,6 +14,7 @@
 #include <zephyr/kernel.h>
 
 #include "feeder.hpp"
+#include "trd_can_tx.hpp"
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
@@ -25,11 +26,6 @@ namespace {
 
 constexpr float    kGearRatio = 36.0f;    // M2006 / C610 标准减速比
 constexpr uint16_t kCtrlId    = 0x200;    // DJI 控制帧 ID
-
-uint32_t NowUs()
-{
-    return static_cast<uint32_t>(k_cyc_to_us_floor64(k_cycle_get_64()));
-}
 
 } // namespace
 
@@ -57,9 +53,10 @@ bool Feeder::Init()
  */
 const Feeder::Feedback& Feeder::Read()
 {
-    const uint32_t last_us = last_rx_us_;
-    const int32_t  diff_us = static_cast<int32_t>(NowUs() - last_us);
-    const bool     online  = ready_ && (last_us != 0U) && (diff_us < static_cast<int32_t>(kOnlineAgeMs * 1000U));
+    const uint32_t last_cyc = last_rx_us_;
+    const int32_t  diff_cyc = static_cast<int32_t>(k_cycle_get_32() - last_cyc);
+    constexpr int32_t kOnlineCyc = static_cast<int32_t>(kOnlineAgeMs * (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000U));
+    const bool     online   = ready_ && (last_cyc != 0U) && (diff_cyc < kOnlineCyc);
     const auto     snap    = motor_.ReadAll();
 
     fb_.status  = online;
@@ -80,7 +77,7 @@ void Feeder::OnRx(uint8_t* data)
     }
 
     motor_.CanCpltRxCallback(data);
-    last_rx_us_ = NowUs();
+    last_rx_us_ = k_cycle_get_32();
 }
 
 /**
@@ -103,7 +100,7 @@ void Feeder::Publish(int16_t current_raw)
     msg.data[kFrameSlot * 2]     = static_cast<uint8_t>(v >> 8);
     msg.data[kFrameSlot * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
 
-    k_msgq_put(&user_can0_msgq, &msg, K_NO_WAIT);
+    thread::can::SendFast(&user_can0_msgq, kCtrlId, msg.data, msg.version);
 }
 
 } // namespace instance::feeder

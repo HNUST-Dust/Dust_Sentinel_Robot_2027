@@ -13,6 +13,7 @@
 #include <zephyr/kernel.h>
 
 #include "friction.hpp"
+#include "trd_can_tx.hpp"
 #include "dji_group.hpp"
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
@@ -114,7 +115,13 @@ void Friction::OnRx(uint8_t slot, uint8_t* data)
  */
 void Friction::Publish(const int16_t (&current)[kCount])
 {
-    motors_.PublishRaw(current);
+    uint8_t data[8] {};
+    for (uint8_t i = 0; i < kCount; ++i) {
+        const uint16_t v = static_cast<uint16_t>(current[i]);
+        data[i * 2]     = static_cast<uint8_t>(v >> 8);
+        data[i * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
+    }
+    thread::can::SendFast(&user_can3_msgq, 0x200, data);
 }
 
 } // namespace instance::friction

@@ -15,6 +15,7 @@
 #include <zephyr/kernel.h>
 
 #include "gimbal.hpp"
+#include "trd_can_tx.hpp"
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
@@ -27,15 +28,6 @@ namespace instance::gimbal {
 namespace {
 
 constexpr uint32_t kOnlineAgeMs = 100;      // 在线判定阈值 ms
-
-/**
- * @brief 当前 MCU 本地时刻（µs，32 位）
- * @return µs 计数
- */
-uint32_t NowUs()
-{
-    return static_cast<uint32_t>(k_cyc_to_us_floor64(k_cycle_get_64()));
-}
 
 } // namespace
 
@@ -91,17 +83,18 @@ uint16_t Gimbal::AgeMs(uint8_t slot) const
         return UINT16_MAX;
     }
 
-    const uint32_t last_us = last_rx_us_[slot];
-    if (last_us == 0) {
+    const uint32_t last_cyc = last_rx_us_[slot];
+    if (last_cyc == 0) {
         return UINT16_MAX;
     }
 
-    const int32_t diff = static_cast<int32_t>(NowUs() - last_us);
+    const int32_t diff = static_cast<int32_t>(k_cycle_get_32() - last_cyc);
     if (diff <= 0) {
         return 0;
     }
 
-    const uint32_t age = static_cast<uint32_t>(diff) / 1000u;
+    constexpr uint32_t kCyclesPerMs = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000U;
+    const uint32_t age = static_cast<uint32_t>(diff) / kCyclesPerMs;
 
     return static_cast<uint16_t>(age > UINT16_MAX ? UINT16_MAX : age);
 }
@@ -129,12 +122,6 @@ const Gimbal::Feedback (&Gimbal::ReadAll())[Gimbal::kCount]
             }
         }
 
-        if (fb_[i].status != DmState::Unpowered && state == DmState::Unpowered) {
-            DUST_LOG_WRN("gimbal[%u] timeout age=%ums t=%u", static_cast<unsigned>(i), static_cast<unsigned>(AgeMs(i)), static_cast<unsigned>(k_uptime_get_32()));
-        } else if (fb_[i].status == DmState::Unpowered && state != DmState::Unpowered && last_rx_us_[i] != 0U) {
-            DUST_LOG_INF("gimbal[%u] back st=%u t=%u", static_cast<unsigned>(i), static_cast<unsigned>(state), static_cast<unsigned>(k_uptime_get_32()));
-        }
-
         fb_[i].status   = state;
         fb_[i].position = alg::math::WrapRad(snap.radian);
         fb_[i].omega    = snap.omega;
@@ -156,7 +143,7 @@ void Gimbal::OnRx(uint8_t slot, uint8_t* data)
     }
 
     motor_[slot].CanCpltRxCallback(data);
-    last_rx_us_[slot] = NowUs();
+    last_rx_us_[slot] = k_cycle_get_32();
 }
 
 /**
@@ -187,7 +174,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    if (k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT) != 0) {
+    if (!thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version)) {
         static uint32_t last_full_ms[kCount] {};
         const  uint32_t now_ms = k_uptime_get_32();
         if ((now_ms - last_full_ms[slot]) >= 10000U) {
@@ -261,7 +248,8 @@ void Gimbal::SendCmd(uint8_t slot, DmMotor::Cmd cmd)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    if (k_msgq_put(cfg_[slot].tx_queue, &msg, K_NO_WAIT) != 0) {
+    if (!thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version)) 
+	{
         static uint32_t last_cmd_full_ms[kCount] {};
         const  uint32_t now_ms = k_uptime_get_32();
         if ((now_ms - last_cmd_full_ms[slot]) >= 10000U) {
