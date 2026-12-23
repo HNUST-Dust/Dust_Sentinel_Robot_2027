@@ -15,8 +15,10 @@
 #include <zephyr/kernel.h>
 
 extern "C" {
+
 #include "hpm_soc.h"
 #include "hpm_mcan_drv.h"
+
 }
 
 #include "thread.hpp"
