@@ -14,6 +14,8 @@ extern const CanRxEntry __can_rx1_start[];
 extern const CanRxEntry __can_rx1_end[];
 extern const CanRxEntry __can_rx2_start[];
 extern const CanRxEntry __can_rx2_end[];
+extern const CanRxEntry __can_rx3_start[];
+extern const CanRxEntry __can_rx3_end[];
 
 namespace {
 
@@ -48,4 +50,11 @@ void user_can2_rx_callback(can_frame& frame, void* user_data)
 {
     (void)user_data;
     DispatchCanRx(__can_rx2_start, __can_rx2_end, frame);
+}
+
+__attribute__((section(".isr")))
+void user_can3_rx_callback(can_frame& frame, void* user_data)
+{
+    (void)user_data;
+    DispatchCanRx(__can_rx3_start, __can_rx3_end, frame);
 }

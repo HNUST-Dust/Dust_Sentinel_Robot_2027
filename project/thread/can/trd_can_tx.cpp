@@ -40,6 +40,7 @@ namespace thread::can {
 static Can user_can0{};
 static Can user_can1{};
 static Can user_can2{};
+// static Can user_can3{};	// 接线后再取消注释，避免悬空触发错误中断风暴
 
 struct CanTxChannel
 {
@@ -67,6 +68,7 @@ static CanTxChannel channels_[] {
 	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
 	{ {}, user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), HPM_MCAN1, user_can1_rx_callback },
 	{ {}, user_can2, &user_can2_msgq, "can2", DEVICE_DT_GET(DT_ALIAS(user_can2)), HPM_MCAN2, user_can2_rx_callback },
+	// { {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback }, // 接线后再启用
 };
 
 /**
