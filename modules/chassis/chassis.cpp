@@ -66,6 +66,7 @@ Chassis::Feedback Chassis::Read(uint8_t slot) const
  * @brief 维护并按 PDO 布局返回整组快照
  * @return 四槽快照数组的引用
  */
+__attribute__((section(".isr")))
 const Chassis::Feedback (&Chassis::ReadAll())[Chassis::kCount]
 {
     for (uint8_t slot = 0; slot < kCount; ++slot)
@@ -104,6 +105,7 @@ uint8_t Chassis::OnlineMask() const
  * @param slot 槽位 0–3
  * @param data 8 字节反馈数据
  */
+__attribute__((section(".isr")))
 void Chassis::OnRx(uint8_t slot, uint8_t* data)
 {
     motors_.OnRx(slot, data);
@@ -113,6 +115,7 @@ void Chassis::OnRx(uint8_t slot, uint8_t* data)
  * @brief 发布一帧 0x200 电流命令
  * @param current 四轮电流原始值，槽 0–3
  */
+__attribute__((section(".isr")))
 void Chassis::Publish(const int16_t (&current)[kCount])
 {
     uint8_t data[8] {};

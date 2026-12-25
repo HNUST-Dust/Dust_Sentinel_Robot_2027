@@ -103,6 +103,7 @@ uint16_t Gimbal::AgeMs(uint8_t slot) const
  * @brief 维护并按 PDO 布局返回整组反馈快照
  * @return 四槽快照数组的引用
  */
+__attribute__((section(".isr")))
 const Gimbal::Feedback (&Gimbal::ReadAll())[Gimbal::kCount]
 {
     for (uint8_t i = 0; i < kCount; ++i)
@@ -136,6 +137,7 @@ const Gimbal::Feedback (&Gimbal::ReadAll())[Gimbal::kCount]
  * @param slot 槽位 0–3
  * @param data 8 字节反馈数据
  */
+__attribute__((section(".isr")))
 void Gimbal::OnRx(uint8_t slot, uint8_t* data)
 {
     if (!ready_ || slot >= kCount) {
@@ -151,6 +153,7 @@ void Gimbal::OnRx(uint8_t slot, uint8_t* data)
  * @param slot   槽位 0–3
  * @param torque 目标力矩 N·m
  */
+__attribute__((section(".isr")))
 void Gimbal::PublishTorque(uint8_t slot, float torque)
 {
     float t = torque;
@@ -181,6 +184,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
  * @brief 按每槽命令状态下发：None 不发 / Normal 力矩 / Enable·Disable 命令帧
  * @param cmd 四槽目标力矩 + 每槽命令状态
  */
+__attribute__((section(".isr")))
 void Gimbal::Publish(const ecat_rx_pdo::GimbalCommand& cmd, bool host_alive)
 {
     if (!ready_) {

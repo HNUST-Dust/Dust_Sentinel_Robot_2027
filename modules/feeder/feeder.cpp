@@ -70,6 +70,7 @@ const Feeder::Feedback& Feeder::Read()
  * @brief CAN 接收分发：更新电机快照与在线时间戳
  * @param data 8 字节反馈数据
  */
+__attribute__((section(".isr")))
 void Feeder::OnRx(uint8_t* data)
 {
     if (!ready_) {
@@ -84,6 +85,7 @@ void Feeder::OnRx(uint8_t* data)
  * @brief 发布一帧 0x200 控制命令到 CAN0（写入第 4 槽对应 0x204）
  * @param current_raw 拨弹盘目标电流原始值
  */
+__attribute__((section(".isr")))
 void Feeder::Publish(int16_t current_raw)
 {
     if (!ready_) {

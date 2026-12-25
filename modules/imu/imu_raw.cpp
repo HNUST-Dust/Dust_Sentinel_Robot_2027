@@ -126,6 +126,7 @@ bool Imu::OnRetry(void* context)
  * @param context Imu 实例
  * @return Continue=正常；Retry=读失败
  */
+__attribute__((section(".isr")))
 TaskResult Imu::Task(void* context)
 {
     auto* self = static_cast<Imu*>(context);
@@ -155,9 +156,9 @@ TaskResult Imu::Task(void* context)
         return TaskResult::Retry;
     }
 
-    constexpr float kAccelSens = (16.0f / 32768.0f)   * 9.8f;
-    constexpr float kGyroSens  = (2000.0f / 32768.0f) * 0.017453292519943295f;
-    const uint8_t* m = &rx_motion[1];
+    constexpr float   kAccelSens = (16.0f / 32768.0f)   * 9.8f;
+    constexpr float   kGyroSens  = (2000.0f / 32768.0f) * 0.017453292519943295f;
+    const    uint8_t* m = &rx_motion[1];
 
     for (uint8_t axis = 0; axis < 3; ++axis) 
 	{
@@ -169,10 +170,10 @@ TaskResult Imu::Task(void* context)
 
     static uint32_t heater_div = 0;
 	
-    if (++heater_div >= 10) 
+    if (++heater_div >= 50) 
 	{
         heater_div = 0;
-        uint8_t tx_temp[3] { 0x22 | 0x80, 0, 0 };       // kTempH | kReadFlag
+        static uint8_t tx_temp[3] { 0x22 | 0x80, 0, 0 };       // kTempH | kReadFlag
         uint8_t rx_temp[3] {};
         if (spi_transfer(HPM_SPI3, &ctrl, nullptr, nullptr, tx_temp, sizeof(tx_temp), rx_temp, sizeof(rx_temp)) == status_success) {
             const int16_t raw_temp = static_cast<int16_t>((static_cast<uint16_t>(rx_temp[1]) << 8) | rx_temp[2]);

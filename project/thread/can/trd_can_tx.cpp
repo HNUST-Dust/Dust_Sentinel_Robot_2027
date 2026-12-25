@@ -70,6 +70,7 @@ static CanTxChannel channels_[] {
  * @param msgq 队列指针（&user_can0_msgq / &user_can1_msgq / &user_can3_msgq）
  * @return 匹配的通道指针，未找到返回 nullptr
  */
+__attribute__((section(".isr")))
 static CanTxChannel* FindChannel(k_msgq* msgq)
 {
 	for (auto& ch : channels_) {
@@ -88,6 +89,7 @@ static CanTxChannel* FindChannel(k_msgq* msgq)
  * @param data  8 字节负载
  * @return true=写入并触发发送成功，false=4 个硬件槽全满或硬件拒绝
  */
+__attribute__((section(".isr")))
 static bool TryWriteTxBuf(CanTxChannel* ch, uint16_t tx_id, const uint8_t data[8])
 {
 	const uint32_t free_mask = (~ch->base->TXBRP) & kTxBufMask;
@@ -113,6 +115,7 @@ static bool TryWriteTxBuf(CanTxChannel* ch, uint16_t tx_id, const uint8_t data[8
  * @param version 可选序号（仅兜底入队时携带）
  * @return true=已直写或已成功入队，false=兜底队列已满
  */
+__attribute__((section(".isr")))
 bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t version)
 {
 	CanTxChannel* ch = FindChannel(msgq);

@@ -203,6 +203,7 @@ static void FillInputs(PdoInputs& inputs)
  * @param operational 当前是否处于 OP 状态
  * @return true = 会话在、未超时且上位机 flags 允许发送控制指令
  */
+__attribute__((section(".isr")))
 static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool operational)
 {
     // 下行帧按上位机布局直读
@@ -225,6 +226,7 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 /**
  * @brief SM2 输出到达回调（PDI ISR 上下文）：直接唤醒 EtherCAT 线程
  */
+__attribute__((section(".isr")))
 static void OnSm2Output()
 {
     last_sm2_wakeup_ms_ = k_uptime_get_32();
@@ -248,6 +250,7 @@ static void OnTick(k_timer* timer)
  * @param context 未使用
  * @return Continue=正常
  */
+__attribute__((section(".isr")))
 static TaskResult Task(void* context)
 {
     (void)context;
@@ -318,14 +321,14 @@ static TaskResult Task(void* context)
     {
 		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
-        friction_.Publish(outputs.friction_command.current);
+        // friction_.Publish(outputs.friction_command.current); // 临时停用悬空 CAN3，避免无 ACK 错误中断风暴
         feeder_.Publish(outputs.feeder_command.current);
         gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
-        friction_.Publish({});
+        // friction_.Publish({});
         feeder_.Publish(0);
         gimbal_.Publish({}, false);
     }

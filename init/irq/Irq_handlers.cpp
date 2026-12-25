@@ -17,6 +17,7 @@ extern const CanRxEntry __can_rx3_end[];
 
 namespace {
 
+__attribute__((section(".isr")))
 void DispatchCanRx(const CanRxEntry* start, const CanRxEntry* end, can_frame& frame)
 {
     for (const CanRxEntry* entry = start; entry < end; ++entry) {
@@ -28,12 +29,14 @@ void DispatchCanRx(const CanRxEntry* start, const CanRxEntry* end, can_frame& fr
 
 } // namespace
 
+__attribute__((section(".isr")))
 void user_can0_rx_callback(can_frame& frame, void* user_data)
 {
     (void)user_data;
     DispatchCanRx(__can_rx0_start, __can_rx0_end, frame);
 }
 
+__attribute__((section(".isr")))
 void user_can1_rx_callback(can_frame& frame, void* user_data)
 {
     (void)user_data;
