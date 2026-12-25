@@ -92,6 +92,8 @@ static uint32_t feedback_seq_       = 0;              // 回传帧序号
 static uint32_t last_sm2_count_     = 0;              // 最近一次 SM2 收帧计数
 static uint32_t last_command_ms_    = 0;              // 最近一次有效命令时间 ms
 static uint32_t last_sm2_wakeup_ms_ = 0;              // 最近一次 SM2 中断唤醒时间 ms
+static uint32_t sync0_count_        = 0;              // DC SYNC0 累计中断次数
+static uint32_t last_sync0_ms_      = 0;              // 最近一次 DC SYNC0 中断时间 ms
 static uint32_t last_remote_ver_    = 0;              // 最近一次已打包的遥控帧序号
 static RemoteFeedback remote_fb_    {};               // 预打包的遥控 TxPDO 快照
 
@@ -224,23 +226,38 @@ static bool DecodeCommand(const PdoOutputs& outputs, uint32_t sm2_count, bool op
 }
 
 /**
- * @brief SM2 输出到达回调（PDI ISR 上下文）：直接唤醒 EtherCAT 线程
+ * @brief SM2 输出到达回调（PDI ISR 上下文）：FreeRun 模式下直接唤醒 EtherCAT 线程
  */
 __attribute__((section(".isr")))
 static void OnSm2Output()
 {
     last_sm2_wakeup_ms_ = k_uptime_get_32();
+    // 若 DC SYNC0 已接管节拍（最近 2 ms 内有 SYNC0），避免重复唤醒造成双拍
+    if (!slave_.IsDcActive() || (k_uptime_get_32() - last_sync0_ms_) >= 2U) {
+        k_sem_give(&tick_sem_);
+    }
+}
+
+/**
+ * @brief DC SYNC0 脉冲回调（ISR 上下文）：锁相唤醒 EtherCAT 线程
+ */
+__attribute__((section(".isr")))
+static void OnSync0()
+{
+    ++sync0_count_;
+    last_sync0_ms_ = k_uptime_get_32();
     k_sem_give(&tick_sem_);
 }
 
 /**
- * @brief 1 ms 定时器回调：仅在 SM2 超过 2 ms 未到达时作为保活与超时检测兜底
+ * @brief 1 ms 定时器回调：仅在 SM2/SYNC0 超过 2 ms 未到达时作为保活与超时检测兜底
  * @param timer 定时器实例
  */
 static void OnTick(k_timer* timer)
 {
     (void)timer;
-    if ((k_uptime_get_32() - last_sm2_wakeup_ms_) >= 2U) {
+    const uint32_t now = k_uptime_get_32();
+    if ((now - last_sm2_wakeup_ms_) >= 2U && (now - last_sync0_ms_) >= 2U) {
         k_sem_give(&tick_sem_);
     }
 }
@@ -359,7 +376,7 @@ static bool thread_init()
         return false;
     }
 
-    if (!slave_.Init(&esc_, phys, UpdateInputs, OnSm2Output)) {
+    if (!slave_.Init(&esc_, phys, UpdateInputs, OnSm2Output, OnSync0)) {
         DUST_LOG_ERR("ecat: init failed");
         return false;
     }
@@ -426,10 +443,17 @@ static void CmdDbg(uint8_t* args)
                  static_cast<double>(imu_snap.accel[0]),
                  static_cast<double>(imu_snap.accel[1]),
                  static_cast<double>(imu_snap.accel[2]));
-    DUST_LOG_RAW("ecat     : link=%u al=0x%02x sm2=%u flags=%u age=%ums",
+    DUST_LOG_RAW("ecat     : link=%u al=0x%02x sm2=%u dc=%u sync0=%u (0x0980=0x%08x 0x098E=0x%02x 0x0990=%u 0x09A0=%u 0x0910=%u) flags=%u age=%ums",
                  static_cast<unsigned>(slave_.IsLinkUp(0)),
                  static_cast<unsigned>(slave_.State()),
                  static_cast<unsigned>(last_sm2_count_),
+                 static_cast<unsigned>(slave_.IsDcActive()),
+                 static_cast<unsigned>(sync0_count_),
+                 static_cast<unsigned>(slave_.ReadEsc32(0x0980)),
+                 static_cast<unsigned>(slave_.ReadEsc32(0x098E) & 0xFFU),
+                 static_cast<unsigned>(slave_.ReadEsc32(0x0990)),
+                 static_cast<unsigned>(slave_.ReadEsc32(0x09A0)),
+                 static_cast<unsigned>(slave_.ReadEsc32(0x0910)),
                  static_cast<unsigned>(out.header.flags),
                  static_cast<unsigned>(ecat_age));
 

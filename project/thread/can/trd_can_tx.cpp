@@ -137,6 +137,7 @@ bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t vers
 	msg.version = version;
 	std::memcpy(msg.data, data, 8);
 	const bool queued = (k_msgq_put(msgq, &msg, K_NO_WAIT) == 0);
+
 	if (ch != nullptr) {
 		if (queued) {
 			++ch->fallback_cnt;
@@ -144,6 +145,7 @@ bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t vers
 			++ch->drop_cnt;
 		}
 	}
+	
 	return queued;
 }
 
