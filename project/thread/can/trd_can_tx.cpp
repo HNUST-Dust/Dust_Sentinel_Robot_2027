@@ -52,6 +52,9 @@ struct CanTxChannel
 	Can::RxCallback rx_cb;
 	k_mutex         tx_mutex {};
 	uint32_t        last_tx_err_ms = 0;
+	uint32_t        direct_ok_cnt  = 0;	// 快路径直写硬件槽成功次数
+	uint32_t        fallback_cnt   = 0;	// 回退至后台队列次数
+	uint32_t        drop_cnt       = 0;	// 兜底队列满丢帧次数
 };
 
 static constexpr uint32_t kTxBufMask = (1U << 4) - 1U;	// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
@@ -120,6 +123,7 @@ bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t vers
 			const bool direct_ok = (k_msgq_num_used_get(ch->msgq) == 0U) && TryWriteTxBuf(ch, tx_id, data);
 			k_mutex_unlock(&ch->tx_mutex);
 			if (direct_ok) {
+				++ch->direct_ok_cnt;
 				return true;
 			}
 		}
@@ -129,7 +133,32 @@ bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t vers
 	msg.tx_id   = tx_id;
 	msg.version = version;
 	std::memcpy(msg.data, data, 8);
-	return k_msgq_put(msgq, &msg, K_NO_WAIT) == 0;
+	const bool queued = (k_msgq_put(msgq, &msg, K_NO_WAIT) == 0);
+	if (ch != nullptr) {
+		if (queued) {
+			++ch->fallback_cnt;
+		} else {
+			++ch->drop_cnt;
+		}
+	}
+	return queued;
+}
+
+/**
+ * @brief 读取指定通道（0=can0, 1=can1, 2=can3）的快路径发送统计
+ * @param idx 通道下标
+ * @param out 输出统计快照
+ * @return true=下标有效并已填充
+ */
+bool GetTxStats(uint8_t idx, TxStats& out)
+{
+	if (idx >= sizeof(channels_) / sizeof(channels_[0])) {
+		return false;
+	}
+	out.direct_ok = channels_[idx].direct_ok_cnt;
+	out.fallback  = channels_[idx].fallback_cnt;
+	out.drop      = channels_[idx].drop_cnt;
+	return true;
 }
 
 static constexpr std::size_t kCanCount = sizeof(channels_) / sizeof(channels_[0]);

@@ -133,13 +133,14 @@ TaskResult Imu::Task(void* context)
     k_sem_take(&self->tick_sem_, K_FOREVER);
 
     // 1kHz 运行期直读 HPM_SPI3 寄存器，绕过 Zephyr spi_transceive_dt 锁与信号量开销
-    spi_control_config_t ctrl {};
-    spi_master_get_default_control_config(&ctrl);
-    ctrl.common_config.trans_mode = spi_trans_write_read_together;
-
-    uint8_t tx_motion[13] {};
+    static spi_control_config_t ctrl = [] {
+        spi_control_config_t c {};
+        spi_master_get_default_control_config(&c);
+        c.common_config.trans_mode = spi_trans_write_read_together;
+        return c;
+    }();
+    static uint8_t tx_motion[13] { 0x0C | 0x80 };       // kAccXH | kReadFlag
     uint8_t rx_motion[13] {};
-    tx_motion[0] = 0x0C | 0x80;                         // kAccXH | kReadFlag
 
     if (spi_transfer(HPM_SPI3, &ctrl, nullptr, nullptr, tx_motion, sizeof(tx_motion), rx_motion, sizeof(rx_motion)) != status_success)
     {

@@ -53,10 +53,10 @@ struct FeederCommand
  */
 enum class GimbalCmd : uint8_t
 {
-    Normal   = 1,                       // 正常透传该槽力矩
-    Enable   = 2,                       // 使能该槽电机
-    Disable  = 3,                       // 失能该槽电机
-    SaveZero = 4,                       // 保存该槽电机当前位置为零点
+    Normal   = 1,                       		// 正常透传该槽力矩
+    Enable   = 2,                       		// 使能该槽电机
+    Disable  = 3,                       		// 失能该槽电机
+    SaveZero = 4,                       		// 保存该槽电机当前位置为零点
 };
 
 /**
@@ -64,8 +64,8 @@ enum class GimbalCmd : uint8_t
  */
 struct GimbalCommand
 {
-    float     torque[4];               // 四槽目标力矩 N·m，槽位 = 数组下标
-    GimbalCmd cmd[4];                  // 每槽命令状态：0=无命令 1=正常（透传力矩）2=使能 3=失能 4=设零
+    float     torque[4];               			// 四槽目标力矩 N·m，槽位 = 数组下标
+    GimbalCmd cmd[4];                  			// 每槽命令状态：0=无命令 1=正常（透传力矩）2=使能 3=失能 4=设零
 
     /**
      * @brief 用四槽目标力矩填满

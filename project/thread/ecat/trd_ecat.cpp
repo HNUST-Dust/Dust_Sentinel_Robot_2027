@@ -34,6 +34,7 @@ extern "C" {
 #include "chassis.hpp"
 #include "friction.hpp"
 #include "feeder.hpp"
+#include "trd_can_tx.hpp"
 
 namespace instance::ecat {
 
@@ -428,6 +429,16 @@ static void CmdDbg(uint8_t* args)
                  static_cast<unsigned>(last_sm2_count_),
                  static_cast<unsigned>(out.header.flags),
                  static_cast<unsigned>(ecat_age));
+
+    static constexpr const char* kCanNames[] { "can0", "can1", "can3" };
+    for (uint8_t i = 0; i < 3; ++i) 
+	{
+        thread::can::TxStats st {};
+        if (thread::can::GetTxStats(i, st)) 
+		{
+            DUST_LOG_RAW("%-9s: direct=%u fb=%u drop=%u", kCanNames[i], static_cast<unsigned>(st.direct_ok), static_cast<unsigned>(st.fallback), static_cast<unsigned>(st.drop));
+        }
+    }
 
     for (uint8_t i = 0; i < Chassis::kCount; ++i) 
 	{
