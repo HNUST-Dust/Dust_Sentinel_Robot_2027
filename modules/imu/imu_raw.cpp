@@ -11,10 +11,12 @@
 
 #include <cstring>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/kernel.h>
 
 extern "C" {
+#include "hpm_dmamux_src.h"
 #include "hpm_soc.h"
 #include "hpm_spi_drv.h"
 }
@@ -28,6 +30,24 @@ namespace instance::imu {
 namespace {
 
 constexpr uint32_t kFailLogMs = 1000;      // 读失败日志节流
+constexpr uint32_t kDmaRxCh   = 4U;        // HDMA 空闲通道（0..3 被 UART0/UART5 占用）
+constexpr uint32_t kDmaTxCh   = 5U;
+
+const struct device* kHdmaDev = DEVICE_DT_GET(DT_NODELABEL(hdma));
+
+// 静态 DMA 缓冲必须位于普通 SRAM（HDMA 可访问），禁止放栈或 DLM
+uint8_t g_tx_motion[13] { 0x0C | 0x80 };   // kAccXH | kReadFlag
+uint8_t g_rx_motion[13] {};
+uint8_t g_tx_temp[3]    { 0x22 | 0x80, 0, 0 }; // kTempH | kReadFlag
+uint8_t g_rx_temp[3]    {};
+
+spi_control_config_t g_spi_dma_ctrl {};
+
+struct dma_config    g_dma_rx_cfg   {};
+dma_block_config     g_dma_rx_blk   {};
+struct dma_config    g_dma_tx_cfg   {};
+dma_block_config     g_dma_tx_blk   {};
+volatile int         g_dma_rx_stat  = 0;
 
 const struct spi_dt_spec kImuSpi = SPI_DT_SPEC_GET(DT_ALIAS(imu_spi), SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL | SPI_MODE_CPHA);
 
@@ -74,8 +94,57 @@ bool Imu::Init()
     }
 
     k_sem_init(&tick_sem_, 0, 1);
+    k_sem_init(&dma_sem_,  0, 1);
     k_timer_init(&tick_timer_, OnTick, nullptr);
     k_timer_user_data_set(&tick_timer_, this);
+
+    spi_master_get_default_control_config(&g_spi_dma_ctrl);
+    g_spi_dma_ctrl.common_config.trans_mode    = spi_trans_write_read_together;
+    g_spi_dma_ctrl.common_config.tx_dma_enable = true;
+    g_spi_dma_ctrl.common_config.rx_dma_enable = true;
+
+    if (device_is_ready(kHdmaDev)) {
+        g_dma_rx_blk.source_address  	 = reinterpret_cast<uint32_t>(&HPM_SPI3->DATA);
+        g_dma_rx_blk.dest_address    	 = reinterpret_cast<uint32_t>(g_rx_motion);
+        g_dma_rx_blk.block_size      	 = sizeof(g_rx_motion);
+        g_dma_rx_blk.source_addr_adj 	 = DMA_ADDR_ADJ_NO_CHANGE;
+        g_dma_rx_blk.dest_addr_adj   	 = DMA_ADDR_ADJ_INCREMENT;
+
+        g_dma_rx_cfg.dma_slot            = HPM_DMA_SRC_SPI3_RX;
+        g_dma_rx_cfg.channel_direction   = PERIPHERAL_TO_MEMORY;
+        g_dma_rx_cfg.source_data_size    = 1U;
+        g_dma_rx_cfg.dest_data_size      = 1U;
+        g_dma_rx_cfg.source_burst_length = 1U;
+        g_dma_rx_cfg.dest_burst_length   = 1U;
+        g_dma_rx_cfg.block_count         = 1U;
+        g_dma_rx_cfg.head_block          = &g_dma_rx_blk;
+        g_dma_rx_cfg.dma_callback        = OnDmaRxDone;
+        g_dma_rx_cfg.user_data           = this;
+
+        g_dma_tx_blk.source_address  	 = reinterpret_cast<uint32_t>(g_tx_motion);
+        g_dma_tx_blk.dest_address    	 = reinterpret_cast<uint32_t>(&HPM_SPI3->DATA);
+        g_dma_tx_blk.block_size      	 = sizeof(g_tx_motion);
+        g_dma_tx_blk.source_addr_adj 	 = DMA_ADDR_ADJ_INCREMENT;
+        g_dma_tx_blk.dest_addr_adj   	 = DMA_ADDR_ADJ_NO_CHANGE;
+
+        g_dma_tx_cfg.dma_slot            = HPM_DMA_SRC_SPI3_TX;
+        g_dma_tx_cfg.channel_direction   = MEMORY_TO_PERIPHERAL;
+        g_dma_tx_cfg.source_data_size    = 1U;
+        g_dma_tx_cfg.dest_data_size      = 1U;
+        g_dma_tx_cfg.source_burst_length = 1U;
+        g_dma_tx_cfg.dest_burst_length   = 1U;
+        g_dma_tx_cfg.block_count         = 1U;
+        g_dma_tx_cfg.head_block          = &g_dma_tx_blk;
+        g_dma_tx_cfg.dma_callback        = [](const struct device*, void*, uint32_t, int) {};
+        g_dma_tx_cfg.user_data           = nullptr;
+
+        if (dma_config(kHdmaDev, kDmaRxCh, &g_dma_rx_cfg) == 0 && dma_config(kHdmaDev, kDmaTxCh, &g_dma_tx_cfg) == 0) {
+            dma_ready_ = true;
+            DUST_LOG_INF("imu_raw: spi3 hdma ready (rx=ch%u tx=ch%u)", kDmaRxCh, kDmaTxCh);
+        } else {
+            DUST_LOG_WRN("imu_raw: spi3 hdma config failed, fallback to polling");
+        }
+    }
 
     ready_ = true;
     return true;
@@ -122,6 +191,103 @@ bool Imu::OnRetry(void* context)
 }
 
 /**
+ * @brief HDMA RX 完成回调（ISR 上下文）：唤醒 imu_raw 线程
+ */
+__attribute__((section(".isr")))
+void Imu::OnDmaRxDone(const struct device* dev, void* user_data, uint32_t channel, int status)
+{
+    (void)dev;
+    (void)channel;
+	
+    auto* self = static_cast<Imu*>(user_data);
+    g_dma_rx_stat = status;
+
+    if (self != nullptr) {
+        k_sem_give(&self->dma_sem_);
+    }
+}
+
+/**
+ * @brief 通过 HDMA 完成一次 SPI3 全双工收发（CPU 阻塞在信号量上不忙等）
+ */
+__attribute__((section(".isr")))
+bool Imu::TransferDma(const uint8_t* tx, uint8_t* rx, uint32_t len)
+{
+    if (!dma_ready_) {
+        return false;
+    }
+
+    static uint32_t last_err_ms = 0;
+    auto log_err = [&](const char* step, int code) {
+        const uint32_t now = k_uptime_get_32();
+        if (now - last_err_ms >= kFailLogMs) {
+            last_err_ms = now;
+            DUST_LOG_WRN("imu_raw: hdma fail step=%s code=%d st=0x%x", step, code, static_cast<unsigned>(HPM_SPI3->STATUS));
+        }
+    };
+
+    if (spi_is_active(HPM_SPI3)) {
+        log_err("busy", -EBUSY);
+        return false;
+    }
+
+    k_sem_reset(&dma_sem_);
+    g_dma_rx_stat = -EIO;
+
+    int ret = dma_reload(kHdmaDev, kDmaRxCh, reinterpret_cast<uint32_t>(&HPM_SPI3->DATA), reinterpret_cast<uint32_t>(rx), len);
+    if (ret != 0) {
+        log_err("rx_reload", ret);
+        dma_config(kHdmaDev, kDmaRxCh, &g_dma_rx_cfg);
+        return false;
+    }
+    ret = dma_reload(kHdmaDev, kDmaTxCh, reinterpret_cast<uint32_t>(tx), reinterpret_cast<uint32_t>(&HPM_SPI3->DATA), len);
+    if (ret != 0) {
+        log_err("tx_reload", ret);
+        dma_config(kHdmaDev, kDmaTxCh, &g_dma_tx_cfg);
+        return false;
+    }
+
+    ret = dma_start(kHdmaDev, kDmaTxCh);
+    if (ret == 0) {
+        ret = dma_start(kHdmaDev, kDmaRxCh);
+    }
+    if (ret != 0) {
+        log_err("start", ret);
+        dma_stop(kHdmaDev, kDmaTxCh);
+        dma_stop(kHdmaDev, kDmaRxCh);
+        dma_config(kHdmaDev, kDmaRxCh, &g_dma_rx_cfg);
+        dma_config(kHdmaDev, kDmaTxCh, &g_dma_tx_cfg);
+        return false;
+    }
+
+    const hpm_stat_t sstat = spi_setup_dma_transfer(HPM_SPI3, &g_spi_dma_ctrl, nullptr, nullptr, len, len);
+    if (sstat != status_success) {
+        log_err("spi_setup", static_cast<int>(sstat));
+        dma_stop(kHdmaDev, kDmaTxCh);
+        dma_stop(kHdmaDev, kDmaRxCh);
+        dma_config(kHdmaDev, kDmaRxCh, &g_dma_rx_cfg);
+        dma_config(kHdmaDev, kDmaTxCh, &g_dma_tx_cfg);
+        return false;
+    }
+
+    ret = k_sem_take(&dma_sem_, K_MSEC(2));
+    if (ret != 0 || g_dma_rx_stat != 0) {
+        log_err(ret != 0 ? "timeout" : "rx_stat", ret != 0 ? ret : g_dma_rx_stat);
+        spi_disable_dma(HPM_SPI3, spi_tx_dma_enable | spi_rx_dma_enable);
+        dma_stop(kHdmaDev, kDmaTxCh);
+        dma_stop(kHdmaDev, kDmaRxCh);
+        dma_config(kHdmaDev, kDmaRxCh, &g_dma_rx_cfg);
+        dma_config(kHdmaDev, kDmaTxCh, &g_dma_tx_cfg);
+        return false;
+    }
+
+    while (spi_is_active(HPM_SPI3)) {
+    }
+    spi_disable_dma(HPM_SPI3, spi_tx_dma_enable | spi_rx_dma_enable);
+    return true;
+}
+
+/**
  * @brief 任务单拍：读一帧并更新快照
  * @param context Imu 实例
  * @return Continue=正常；Retry=读失败
@@ -133,24 +299,15 @@ TaskResult Imu::Task(void* context)
 
     k_sem_take(&self->tick_sem_, K_FOREVER);
 
-    // 1kHz 运行期直读 HPM_SPI3 寄存器，绕过 Zephyr spi_transceive_dt 锁与信号量开销
-    static spi_control_config_t ctrl = [] {
-        spi_control_config_t c {};
-        spi_master_get_default_control_config(&c);
-        c.common_config.trans_mode = spi_trans_write_read_together;
-        return c;
-    }();
-    static uint8_t tx_motion[13] { 0x0C | 0x80 };       // kAccXH | kReadFlag
-    uint8_t rx_motion[13] {};
-
-    if (spi_transfer(HPM_SPI3, &ctrl, nullptr, nullptr, tx_motion, sizeof(tx_motion), rx_motion, sizeof(rx_motion)) != status_success)
+    // 1kHz 运行期优先走 SPI3 HDMA 全双工传输，传输期间释放 CPU，不忙等
+    if (!self->TransferDma(g_tx_motion, g_rx_motion, sizeof(g_tx_motion)))
     {
         static uint32_t last_log_ms = 0;
         const  uint32_t now = k_uptime_get_32();
 
         if (now - last_log_ms >= kFailLogMs) {
             last_log_ms = now;
-            DUST_LOG_WRN("imu_raw: spi3 reg read failed");
+            DUST_LOG_WRN("imu_raw: spi3 hdma read failed");
         }
 
         return TaskResult::Retry;
@@ -158,7 +315,7 @@ TaskResult Imu::Task(void* context)
 
     constexpr float   kAccelSens = (16.0f / 32768.0f)   * 9.8f;
     constexpr float   kGyroSens  = (2000.0f / 32768.0f) * 0.017453292519943295f;
-    const    uint8_t* m = &rx_motion[1];
+    const    uint8_t* m = &g_rx_motion[1];
 
     for (uint8_t axis = 0; axis < 3; ++axis) 
 	{
@@ -173,10 +330,8 @@ TaskResult Imu::Task(void* context)
     if (++heater_div >= 50) 
 	{
         heater_div = 0;
-        static uint8_t tx_temp[3] { 0x22 | 0x80, 0, 0 };       // kTempH | kReadFlag
-        uint8_t rx_temp[3] {};
-        if (spi_transfer(HPM_SPI3, &ctrl, nullptr, nullptr, tx_temp, sizeof(tx_temp), rx_temp, sizeof(rx_temp)) == status_success) {
-            const int16_t raw_temp = static_cast<int16_t>((static_cast<uint16_t>(rx_temp[1]) << 8) | rx_temp[2]);
+        if (self->TransferDma(g_tx_temp, g_rx_temp, sizeof(g_tx_temp))) {
+            const int16_t raw_temp = static_cast<int16_t>((static_cast<uint16_t>(g_rx_temp[1]) << 8) | g_rx_temp[2]);
             self->sample_.temp = static_cast<float>(raw_temp) / 132.48f + 25.0f;
             self->heater_.Update(self->sample_.temp);
         }

@@ -61,13 +61,17 @@ private:
 
     k_timer                 tick_timer_ {};
     k_sem                   tick_sem_   {};
+    k_sem                   dma_sem_    {};
 
     Thread<2048>            thread_     {};
     bool                    ready_      = false;
+    bool                    dma_ready_  = false;
 
 	static void       OnTick(k_timer* timer);          		// 1 ms 定时器回调：释放信号量
+    static void       OnDmaRxDone(const struct device* dev, void* user_data, uint32_t channel, int status);
     static bool       OnRetry(void* context);          		// 读失败兜底：吞掉 Retry，不交给默认处置
-	
+
+    bool              TransferDma(const uint8_t* tx, uint8_t* rx, uint32_t len);
     static TaskResult Task(void* context);             		// 单拍：等待节拍 + 读样 + 更新快照
 };
 
