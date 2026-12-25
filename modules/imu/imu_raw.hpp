@@ -51,10 +51,13 @@ public:
         irq_unlock(key);
     }
     bool Ready() const { return ready_; }
+    void SetScale(const ImuScaleData& scale) { scale_ = scale; }
+    const ImuScaleData& Scale() const { return scale_; }
 
 private:
     icm42688p_hxy::Icm42688pHxy source_;
-    heater::Heater          heater_     {};
+    heater::Heater              heater_     {};
+    ImuScaleData                scale_      {};
 
     imu_dev::PhysicalSample sample_     {};
     Snapshot                snap_       {};

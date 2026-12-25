@@ -55,6 +55,13 @@ volatile int         g_dma_rx_stat  = 0;
 
 const struct spi_dt_spec kImuSpi = SPI_DT_SPEC_GET(DT_ALIAS(imu_spi), SPI_WORD_SET(8) | SPI_TRANSFER_MSB | SPI_MODE_CPOL | SPI_MODE_CPHA);
 
+// 默认比例因子（HXY ACC_RANGE=0x03 已按官网中文规格书 ±32g 换算，个体误差后续用 SetScale 标定）
+constexpr ImuScaleData kDefaultScale
+{
+    .gyro_scale  = { 1.0f, 1.0f, 1.0f },
+    .accel_scale = { 1.0f, 1.0f, 1.0f },
+};
+
 // 加热控温参数（与 trd_imu 原值一致）
 constexpr heater::Config kHeater
 {
@@ -96,6 +103,8 @@ bool Imu::Init()
         DUST_LOG_ERR("imu_raw: heater init failed");
         return false;
     }
+
+    scale_ = kDefaultScale;
 
     std::memset(g_tx_motion, 0, sizeof(g_tx_motion));
     std::memset(g_rx_motion, 0, sizeof(g_rx_motion));
@@ -324,7 +333,8 @@ TaskResult Imu::Task(void* context)
         return TaskResult::Retry;
     }
 
-    constexpr float   kAccelSens = (16.0f / 32768.0f)   * 9.8f;
+    // HXY 中文规格书：ACC_RANGE=0x03 对应 ±32g (1024 LSB/g, 0.976 mg/LSB)
+    constexpr float   kAccelSens = (32.0f / 32768.0f)   * 9.8f;
     constexpr float   kGyroSens  = (2000.0f / 32768.0f) * 0.017453292519943295f;
     const    uint8_t* m = &g_rx_motion[1];
 
@@ -332,8 +342,8 @@ TaskResult Imu::Task(void* context)
 	{
         const int16_t a = static_cast<int16_t>((static_cast<uint16_t>(m[axis * 2]) << 8) | m[axis * 2 + 1]);
         const int16_t g = static_cast<int16_t>((static_cast<uint16_t>(m[6 + axis * 2]) << 8) | m[6 + axis * 2 + 1]);
-        self->sample_.accel[axis] = static_cast<float>(a) * kAccelSens;
-        self->sample_.gyro[axis]  = static_cast<float>(g) * kGyroSens;
+        self->sample_.accel[axis] = static_cast<float>(a) * kAccelSens * self->scale_.accel_scale[axis];
+        self->sample_.gyro[axis]  = static_cast<float>(g) * kGyroSens  * self->scale_.gyro_scale[axis];
     }
 
     static uint32_t heater_div = 0;
@@ -343,7 +353,8 @@ TaskResult Imu::Task(void* context)
         heater_div = 0;
         if (self->TransferDma(g_tx_temp, g_rx_temp, sizeof(g_tx_temp))) {
             const int16_t raw_temp = static_cast<int16_t>((static_cast<uint16_t>(g_rx_temp[1]) << 8) | g_rx_temp[2]);
-            self->sample_.temp = static_cast<float>(raw_temp) / 132.48f + 25.0f;
+            // HXY 规格书温度公式：raw / 512 + 23
+            self->sample_.temp = static_cast<float>(raw_temp) / 512.0f + 23.0f;
             self->heater_.Update(self->sample_.temp);
         }
     }
