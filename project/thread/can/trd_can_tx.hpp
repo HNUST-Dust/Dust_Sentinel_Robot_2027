@@ -18,7 +18,7 @@ struct TxStats {
 
 /**
  * @brief 优先直写 MCAN 硬件 TX buffer；满槽时周期帧直接丢弃（仅吃最新帧），命令帧入队兜底
- * @param msgq        目标通道队列（&user_can0_msgq / &user_can1_msgq / &user_can3_msgq）
+ * @param msgq        目标通道队列（&user_can0_msgq / &user_can1_msgq / &user_can2_msgq）
  * @param tx_id       标准帧 CAN ID
  * @param data        8 字节负载
  * @param version     可选序号（仅兜底入队时携带）
@@ -28,7 +28,7 @@ struct TxStats {
 bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t version = 0, bool latest_only = false);
 
 /**
- * @brief 读取指定通道（0=can0, 1=can1, 2=can3）的快路径发送统计
+ * @brief 读取指定通道（0=can0, 1=can1, 2=can2）的快路径发送统计
  */
 bool GetTxStats(uint8_t idx, TxStats& out);
 

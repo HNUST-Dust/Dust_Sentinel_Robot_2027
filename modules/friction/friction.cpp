@@ -38,7 +38,7 @@ bool Friction::Init()
     DjiGroup<DjiC620, kCount>::Config cfg {};
 
     cfg.rx_id_base    = kRxIdBase;
-    cfg.tx_queue      = &user_can3_msgq;
+    cfg.tx_queue      = &user_can2_msgq;
     cfg.gearbox_ratio = kGearRatio;
     cfg.wheel_r       = kWheelRadius;
     cfg.online_age_ms = kOnlineAgeMs;
@@ -124,7 +124,7 @@ void Friction::Publish(const int16_t (&current)[kCount])
         data[i * 2]     = static_cast<uint8_t>(v >> 8);
         data[i * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
     }
-    thread::can::SendFast(&user_can3_msgq, 0x200, data, 0, true);
+    thread::can::SendFast(&user_can2_msgq, 0x200, data, 0, true);
 }
 
 } // namespace instance::friction
@@ -142,7 +142,7 @@ bool friction_init()
 
 } // namespace
 
-CAN_RX_HANDLER(USER_RX_CAN3, instance::friction::Friction::kRxIdBase + 0, [](uint8_t* data) { instance::friction::friction_.OnRx(0, data); });
-CAN_RX_HANDLER(USER_RX_CAN3, instance::friction::Friction::kRxIdBase + 1, [](uint8_t* data) { instance::friction::friction_.OnRx(1, data); });
+CAN_RX_HANDLER(USER_RX_CAN2, instance::friction::Friction::kRxIdBase + 0, [](uint8_t* data) { instance::friction::friction_.OnRx(0, data); });
+CAN_RX_HANDLER(USER_RX_CAN2, instance::friction::Friction::kRxIdBase + 1, [](uint8_t* data) { instance::friction::friction_.OnRx(1, data); });
 
 REGISTER_INIT(friction_init, PreInit, High, HaltOnFail, nullptr, "friction_init");

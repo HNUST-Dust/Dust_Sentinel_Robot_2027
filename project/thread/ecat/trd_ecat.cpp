@@ -460,7 +460,7 @@ static void CmdDbg(uint8_t* args)
                  static_cast<unsigned>(out.header.flags),
                  static_cast<unsigned>(ecat_age));
 
-    static constexpr const char* kCanNames[] { "can0", "can1", "can3" };
+    static constexpr const char* kCanNames[] { "can0", "can1", "can2" };
     for (uint8_t i = 0; i < 3; ++i) 
 	{
         thread::can::TxStats st {};

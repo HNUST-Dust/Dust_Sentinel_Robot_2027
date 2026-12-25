@@ -39,7 +39,7 @@ namespace thread::can {
 
 static Can user_can0{};
 static Can user_can1{};
-static Can user_can3{};
+static Can user_can2{};
 
 struct CanTxChannel
 {
@@ -66,7 +66,7 @@ static constexpr uint32_t kTxBufMask = (1U << 16) - 1U;	// 经典 CAN 模式：1
 static CanTxChannel channels_[] {
 	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
 	{ {}, user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), HPM_MCAN1, user_can1_rx_callback },
-	{ {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback },
+	{ {}, user_can2, &user_can2_msgq, "can2", DEVICE_DT_GET(DT_ALIAS(user_can2)), HPM_MCAN2, user_can2_rx_callback },
 };
 
 /**
@@ -140,6 +140,20 @@ bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t vers
 	if (latest_only) {
 		if (ch != nullptr) {
 			++ch->drop_cnt;
+			if (ch == &channels_[2]) {
+				constexpr uint32_t kTxErrLogIntervalMs = 10000;
+				const uint32_t now_ms = k_uptime_get_32();
+				if ((now_ms - ch->last_tx_err_ms) >= kTxErrLogIntervalMs) {
+					ch->last_tx_err_ms = now_ms;
+					DUST_LOG_ERR("%s tx drop id=0x%x ok=%u drop=%u cccr=0x%x psr=0x%x txbrp=0x%x",
+						ch->name, static_cast<unsigned>(tx_id),
+						static_cast<unsigned>(ch->direct_ok_cnt),
+						static_cast<unsigned>(ch->drop_cnt),
+						static_cast<unsigned>(ch->base->CCCR),
+						static_cast<unsigned>(ch->base->PSR),
+						static_cast<unsigned>(ch->base->TXBRP));
+				}
+			}
 		}
 		return false;
 	}
