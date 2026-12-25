@@ -43,6 +43,7 @@ void user_can1_rx_callback(can_frame& frame, void* user_data)
     DispatchCanRx(__can_rx1_start, __can_rx1_end, frame);
 }
 
+__attribute__((section(".isr")))
 void user_can3_rx_callback(can_frame& frame, void* user_data)
 {
     (void)user_data;

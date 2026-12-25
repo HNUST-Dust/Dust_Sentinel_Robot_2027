@@ -66,6 +66,7 @@ Friction::Feedback Friction::Read(uint8_t slot) const
  * @brief 维护并按快照布局返回整组快照
  * @return 两槽快照数组的引用
  */
+__attribute__((section(".isr")))
 const Friction::Feedback (&Friction::ReadAll())[Friction::kCount]
 {
     for (uint8_t slot = 0; slot < kCount; ++slot)
@@ -104,6 +105,7 @@ uint8_t Friction::OnlineMask() const
  * @param slot 槽位 0–1
  * @param data 8 字节反馈数据
  */
+__attribute__((section(".isr")))
 void Friction::OnRx(uint8_t slot, uint8_t* data)
 {
     motors_.OnRx(slot, data);
@@ -113,6 +115,7 @@ void Friction::OnRx(uint8_t slot, uint8_t* data)
  * @brief 发布一帧 0x200 电流命令到 CAN3
  * @param current 两颗摩擦轮电流原始值，槽 0–1
  */
+__attribute__((section(".isr")))
 void Friction::Publish(const int16_t (&current)[kCount])
 {
     uint8_t data[8] {};
@@ -121,7 +124,7 @@ void Friction::Publish(const int16_t (&current)[kCount])
         data[i * 2]     = static_cast<uint8_t>(v >> 8);
         data[i * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
     }
-    thread::can::SendFast(&user_can3_msgq, 0x200, data);
+    thread::can::SendFast(&user_can3_msgq, 0x200, data, 0, true);
 }
 
 } // namespace instance::friction

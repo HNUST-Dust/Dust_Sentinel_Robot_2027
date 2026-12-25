@@ -341,14 +341,14 @@ static TaskResult Task(void* context)
     {
 		// 云台按每槽 cmd 处理：None 不发 / Normal 力矩 / Enable·Disable 命令帧
         chassis_.Publish(outputs.chassis_command.current);
-        // friction_.Publish(outputs.friction_command.current); // 临时停用悬空 CAN3，避免无 ACK 错误中断风暴
+        friction_.Publish(outputs.friction_command.current);
         feeder_.Publish(outputs.feeder_command.current);
         gimbal_.Publish(outputs.gimbal_command);
     }
     else
     {
         chassis_.Publish({});
-        // friction_.Publish({});
+        friction_.Publish({});
         feeder_.Publish(0);
         gimbal_.Publish({}, false);
     }
