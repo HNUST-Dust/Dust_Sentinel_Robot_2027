@@ -16,9 +16,11 @@
 #include <zephyr/kernel.h>
 
 extern "C" {
+
 #include "hpm_dmamux_src.h"
 #include "hpm_soc.h"
 #include "hpm_spi_drv.h"
+
 }
 
 #include "imu_raw.hpp"
@@ -35,11 +37,12 @@ constexpr uint32_t kDmaTxCh   = 5U;
 
 const struct device* kHdmaDev = DEVICE_DT_GET(DT_NODELABEL(hdma));
 
-// 静态 DMA 缓冲必须位于普通 SRAM（HDMA 可访问），禁止放栈或 DLM
-uint8_t g_tx_motion[13] { 0x0C | 0x80 };   // kAccXH | kReadFlag
-uint8_t g_rx_motion[13] {};
-uint8_t g_tx_temp[3]    { 0x22 | 0x80, 0, 0 }; // kTempH | kReadFlag
-uint8_t g_rx_temp[3]    {};
+// 静态 DMA 缓冲置于 AHB_SRAM（PMA non-cacheable 且 HDMA 可访问），禁止放栈或 DLM
+// 注意：AHB_SRAM 为 NOLOAD，非零命令字节须在 Init() 中显式写入
+__attribute__((section("AHB_SRAM"), aligned(32))) uint8_t g_tx_motion[13];
+__attribute__((section("AHB_SRAM"), aligned(32))) uint8_t g_rx_motion[13];
+__attribute__((section("AHB_SRAM"), aligned(32))) uint8_t g_tx_temp[3];
+__attribute__((section("AHB_SRAM"), aligned(32))) uint8_t g_rx_temp[3];
 
 spi_control_config_t g_spi_dma_ctrl {};
 
@@ -92,6 +95,13 @@ bool Imu::Init()
         DUST_LOG_ERR("imu_raw: heater init failed");
         return false;
     }
+
+    std::memset(g_tx_motion, 0, sizeof(g_tx_motion));
+    std::memset(g_rx_motion, 0, sizeof(g_rx_motion));
+    std::memset(g_tx_temp,   0, sizeof(g_tx_temp));
+    std::memset(g_rx_temp,   0, sizeof(g_rx_temp));
+    g_tx_motion[0] = 0x0C | 0x80; // kAccXH | kReadFlag
+    g_tx_temp[0]   = 0x22 | 0x80; // kTempH | kReadFlag
 
     k_sem_init(&tick_sem_, 0, 1);
     k_sem_init(&dma_sem_,  0, 1);
