@@ -101,6 +101,7 @@ static RemoteFeedback remote_fb_    {};               // 预打包的遥控 TxPD
  * @brief 读取当前 MCU 本地时刻（µs，32 位）
  * @return µs 计数
  */
+__attribute__((section(".isr")))
 static uint32_t NowUs()
 {
     return static_cast<uint32_t>(k_cyc_to_us_floor64(k_cycle_get_64()));
@@ -110,6 +111,7 @@ static uint32_t NowUs()
  * @brief TxPDO 映射前刷新 IMU 和帧头，保存本次回传快照
  * @param inputs 线程已填好遥控和电机反馈的 PDO
  */
+__attribute__((section(".isr")))
 static void UpdateInputs(PdoInputs& inputs)
 {
     // IMU 快照与 PDO 块同布局，整块复制
@@ -128,10 +130,10 @@ static void UpdateInputs(PdoInputs& inputs)
     inputs.header.node_mode    = ::topic::boot_state::NodeMode::App;
     inputs.header.boot_state   = boot_confirm_.State();
     inputs.header.mcu_tick_us  = NowUs();
-    inputs.fw_version          = APP_FW_VERSION;                // 编译期 CMake 注入版本号
-    inputs.git_hash            = APP_GIT_HASH;                  // 编译期 CMake 注入 Git 短 hash
-    inputs.flash_source        = boot_confirm_.Source();        // 当前固件烧录来源 (Ota / Manual)
-    inputs.ota_timestamp       = boot_confirm_.OtaTimestamp();  // 最近一次 OTA 时间戳
+    inputs.fw_version          = APP_FW_VERSION;                	// 编译期 CMake 注入版本号
+    inputs.git_hash            = APP_GIT_HASH;                  	// 编译期 CMake 注入 Git 短 hash
+    inputs.flash_source        = boot_confirm_.Source();        	// 当前固件烧录来源 (Ota / Manual)
+    inputs.ota_timestamp       = boot_confirm_.OtaTimestamp();  	// 最近一次 OTA 时间戳
 
     inputs_ = inputs;
 }
@@ -140,6 +142,7 @@ static void UpdateInputs(PdoInputs& inputs)
  * @brief 线程侧准备遥控、底盘和云台反馈
  * @param inputs 待提交的 PDO
  */
+__attribute__((section(".isr")))
 static void FillInputs(PdoInputs& inputs)
 {
     topic::remote_to::Message remote {};
