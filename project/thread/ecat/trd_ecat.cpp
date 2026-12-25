@@ -508,4 +508,45 @@ static void CmdDbg(uint8_t* args)
 
 REGISTER_SHELL_CMD("dbg", "show device update status", CmdDbg);
 
+/**
+ * @brief shell 命令 `cpu`：显示基于 Zephyr 运行期统计的各线程 CPU 占用率（含中断归属）
+ */
+static void CmdCpu(uint8_t* args)
+{
+    (void)args;
+
+    k_thread_runtime_stats_t total {};
+    if (k_thread_runtime_stats_all_get(&total) != 0 || total.execution_cycles == 0U) {
+        DUST_LOG_RAW("cpu: runtime stats unavailable");
+        return;
+    }
+
+    struct Ctx {
+        uint64_t total;
+        uint64_t idle;
+    } ctx { total.execution_cycles, 0U };
+
+    k_thread_foreach([](const struct k_thread* thread, void* user_data) {
+        auto* c = static_cast<Ctx*>(user_data);
+        k_thread_runtime_stats_t st {};
+        if (k_thread_runtime_stats_get(const_cast<k_tid_t>(thread), &st) != 0) {
+            return;
+        }
+        const char* name = k_thread_name_get(const_cast<k_tid_t>(thread));
+        if (name == nullptr || name[0] == '\0') {
+            name = "unnamed";
+        }
+        if (std::strcmp(name, "idle") == 0) {
+            c->idle += st.execution_cycles;
+        }
+        const double pct = 100.0 * static_cast<double>(st.execution_cycles) / static_cast<double>(c->total);
+        DUST_LOG_RAW("%-16s: %6.2f%% (%llu cyc)", name, pct, static_cast<unsigned long long>(st.execution_cycles));
+    }, &ctx);
+
+    const double idle_pct = 100.0 * static_cast<double>(ctx.idle) / static_cast<double>(ctx.total);
+    DUST_LOG_RAW("TOTAL BUSY      : %6.2f%% (idle %.2f%%)", 100.0 - idle_pct, idle_pct);
+}
+
+REGISTER_SHELL_CMD("cpu", "show per-thread CPU usage", CmdCpu);
+
 } // namespace thread::ecat
