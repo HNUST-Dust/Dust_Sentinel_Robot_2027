@@ -124,7 +124,7 @@ void Chassis::Publish(const int16_t (&current)[kCount])
         data[i * 2]     = static_cast<uint8_t>(v >> 8);
         data[i * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
     }
-    thread::can::SendFast(&user_can1_msgq, 0x200, data);
+    thread::can::SendFast(&user_can1_msgq, 0x200, data, 0, true);
 }
 
 } // namespace instance::chassis

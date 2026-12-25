@@ -57,7 +57,11 @@ struct CanTxChannel
 	uint32_t        drop_cnt       = 0;	// 兜底队列满丢帧次数
 };
 
-static constexpr uint32_t kTxBufMask = (1U << 4) - 1U;	// mcan_hpmicro 默认仅配 4 个专用 TX buffer (0..3)
+#if defined(CONFIG_CAN_FD_MODE)
+static constexpr uint32_t kTxBufMask = (1U << 4) - 1U;	// CAN-FD 模式：4 个专用 TX buffer (0..3)
+#else
+static constexpr uint32_t kTxBufMask = (1U << 16) - 1U;	// 经典 CAN 模式：16 个专用 TX buffer (0..15)
+#endif
 
 static CanTxChannel channels_[] {
 	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
@@ -108,28 +112,36 @@ static bool TryWriteTxBuf(CanTxChannel* ch, uint16_t tx_id, const uint8_t data[8
 }
 
 /**
- * @brief 快路径发送：兜底队列为空且硬件槽有空时直写寄存器，否则入队交由后台线程兜底
- * @param msgq    目标通道队列
- * @param tx_id   标准帧 CAN ID
- * @param data    8 字节负载
- * @param version 可选序号（仅兜底入队时携带）
- * @return true=已直写或已成功入队，false=兜底队列已满
+ * @brief 快路径发送：优先直写硬件 TX buffer；满槽时周期帧直接丢弃，命令帧入队交由后台线程兜底
+ * @param msgq        目标通道队列
+ * @param tx_id       标准帧 CAN ID
+ * @param data        8 字节负载
+ * @param version     可选序号（仅兜底入队时携带）
+ * @param latest_only true=周期性控制帧（只吃最新帧，满槽不排队），false=命令帧（满槽入队兜底）
+ * @return true=已直写或已成功入队，false=未发出（丢弃或兜底队列已满）
  */
 __attribute__((section(".isr")))
-bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t version)
+bool SendFast(k_msgq* msgq, uint16_t tx_id, const uint8_t data[8], uint32_t version, bool latest_only)
 {
 	CanTxChannel* ch = FindChannel(msgq);
-	if (ch != nullptr && k_msgq_num_used_get(ch->msgq) == 0U && (ch->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U)
+	if (ch != nullptr && (latest_only || k_msgq_num_used_get(ch->msgq) == 0U) && (ch->base->CCCR & MCAN_CCCR_INIT_MASK) == 0U)
 	{
 		if (k_mutex_lock(&ch->tx_mutex, K_NO_WAIT) == 0) 
 		{
-			const bool direct_ok = (k_msgq_num_used_get(ch->msgq) == 0U) && TryWriteTxBuf(ch, tx_id, data);
+			const bool direct_ok = (latest_only || k_msgq_num_used_get(ch->msgq) == 0U) && TryWriteTxBuf(ch, tx_id, data);
 			k_mutex_unlock(&ch->tx_mutex);
 			if (direct_ok) {
 				++ch->direct_ok_cnt;
 				return true;
 			}
 		}
+	}
+
+	if (latest_only) {
+		if (ch != nullptr) {
+			++ch->drop_cnt;
+		}
+		return false;
 	}
 
 	topic::to_can_tx::Message msg {};
@@ -192,18 +204,10 @@ static TaskResult Task(void* context)
 
 		if (!tx_ok && channel != &channels_[2]) 
 		{
-			const uint32_t wait_start = k_cycle_get_32();
-			const uint32_t wait_limit = k_us_to_cyc_ceil32(150U);
-
-			while (!tx_ok && (k_cycle_get_32() - wait_start) < wait_limit) 
-			{
-				if (((~channel->base->TXBRP) & kTxBufMask) != 0U) 
-				{
-					k_mutex_lock(&channel->tx_mutex, K_FOREVER);
-					tx_ok = TryWriteTxBuf(channel, msg.tx_id, msg.data);
-					k_mutex_unlock(&channel->tx_mutex);
-				}
-			}
+			k_usleep(100);
+			k_mutex_lock(&channel->tx_mutex, K_FOREVER);
+			tx_ok = TryWriteTxBuf(channel, msg.tx_id, msg.data);
+			k_mutex_unlock(&channel->tx_mutex);
 		}
 
 		if (!tx_ok) 

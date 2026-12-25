@@ -177,7 +177,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version);
+    thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version, true);
 }
 
 /**
@@ -245,7 +245,7 @@ void Gimbal::SendCmd(uint8_t slot, DmMotor::Cmd cmd)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    if (!thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version)) 
+    if (!thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version, false)) 
 	{
         static uint32_t last_cmd_full_ms[kCount] {};
         const  uint32_t now_ms = k_uptime_get_32();

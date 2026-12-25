@@ -102,7 +102,7 @@ void Feeder::Publish(int16_t current_raw)
     msg.data[kFrameSlot * 2]     = static_cast<uint8_t>(v >> 8);
     msg.data[kFrameSlot * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
 
-    thread::can::SendFast(&user_can0_msgq, kCtrlId, msg.data, msg.version);
+    thread::can::SendFast(&user_can0_msgq, kCtrlId, msg.data, msg.version, true);
 }
 
 } // namespace instance::feeder
