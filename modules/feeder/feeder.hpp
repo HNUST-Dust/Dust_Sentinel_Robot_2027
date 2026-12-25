@@ -29,12 +29,13 @@ public:
     /**
      * @brief 反馈快照（与 TxPDO 的 DjiMotorFeedback 同布局）
      */
-#pragma pack(push, 1)
+#pragma pack(push, 4)
     struct Feedback
     {
-        bool  status;        // true = 在线
-        float omega;         // 输出轴角速度 rad/s
-        float current;       // 实际电流 A
+        bool    status;        // true = 在线
+        uint8_t reserved[3];   // 4 字节对齐填充
+        float   omega;         // 输出轴角速度 rad/s
+        float   current;       // 实际电流 A
     };
 #pragma pack(pop)
 
@@ -57,6 +58,6 @@ private:
 
 inline Feeder feeder_;                                  // 模块唯一实例
 
-static_assert(sizeof(Feeder::Feedback) == 9, "Feedback must match PDO motor slot");
+static_assert(sizeof(Feeder::Feedback) == 12, "Feedback must match PDO motor slot");
 
 } // namespace instance::feeder

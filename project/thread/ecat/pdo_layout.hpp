@@ -30,7 +30,7 @@ static constexpr uint32_t kCommandMagic   		 = 0x31434D43;     // "CMC1"
 static constexpr uint16_t kSlotMapVersion 		 = 1;
 static constexpr uint16_t kPdoBytes       		 = 256;
 
-#pragma pack(push, 1)
+#pragma pack(push, 4)
 
 /**
  * @brief TxPDO 头：下位机回传状态
@@ -46,15 +46,15 @@ struct FeedbackHeader
 };
 
 /**
- * @brief RxPDO 头：上位机命令
+ * @brief RxPDO 头：上位机命令（12 B，4 字节自然对齐）
  */
 struct CommandHeader
 {
-    uint32_t magic;                    // 必须 0x31434D43（ASCII "CMC1"）
-    uint16_t byte_length;              // 整帧长度，必须 256
-    uint32_t compute_time_us;          // 主站控制计算耗时，诊断用
-    bool     flags;                    // 允许发送控制指令（true = 允许）
-    uint8_t  node_cmd;                 // 节点控制：0=正常，1=软复位进入 Bootloader，2=上位机退出下线
+    uint32_t magic;                    // +0: 必须 0x31434D43（ASCII "CMC1"）
+    uint16_t byte_length;              // +4: 整帧长度，必须 256
+    uint8_t  flags;                    // +6: 允许发送控制指令（non-zero = 允许）
+    uint8_t  node_cmd;                 // +7: 节点控制：0=正常，1=软复位进入 Bootloader，2=上位机退出下线
+    uint32_t compute_time_us;          // +8: 主站控制计算耗时，诊断用
 };
 
 using namespace topic::ecat_tx_pdo;
@@ -79,52 +79,53 @@ static constexpr uint16_t kMotorCommandOffset   = sizeof(CommandHeader);
 static constexpr uint16_t kGimbalCommandOffset  = kMotorCommandOffset + sizeof(ChassisCommand) + sizeof(FrictionCommand) + sizeof(FeederCommand);
 
 // 保留区长度：由总长与已用块推导，不写死
-static constexpr uint16_t kFwInfoBytes          = sizeof(uint32_t) * 2 + sizeof(FlashSource) + sizeof(uint64_t);
+static constexpr uint16_t kFwInfoBytes          = sizeof(uint32_t) * 2 + 4 + sizeof(uint64_t);
 static constexpr uint16_t kInputsPaddingBytes   = kPdoBytes - kFwInfoOffset - kFwInfoBytes;
 static constexpr uint16_t kOutputsReservedBytes = kPdoBytes - kGimbalCommandOffset - sizeof(GimbalCommand);
 
 /**
- * @brief TxPDO：下位机 → 上位机，256 B
+ * @brief TxPDO：下位机 → 上位机，256 B（全字段 4/8 字节自然对齐）
  */
 struct PdoInputs
 {
     // 1. 公共帧头与传感器
     FeedbackHeader    header;                               // +0   (16 B): 魔数/序号/模式/状态/时间戳
-    RemoteFeedback    remote;                               // +16  (29 B): 遥控器反馈
-    ImuFeedback       imu;                                  // +45  (32 B): IMU 反馈
+    RemoteFeedback    remote;                               // +16  (32 B): 遥控器反馈
+    ImuFeedback       imu;                                  // +48  (32 B): IMU 反馈
 
     // 2. 电机反馈（DJI 连续，后接达妙云台）
-    DjiMotorFeedback  dji_feedback[kDjiMotorCount];         // +77  (36 B): 底盘四轮（CAN1 0x201–0x204）
-    DjiMotorFeedback  friction_feedback[kFrictionCount];    // +113 (18 B): 摩擦轮双电机（CAN3 0x201–0x202）
-    DjiMotorFeedback  feeder_feedback;                      // +131 (9 B):  拨弹盘单电机（CAN0 0x204）
-    GimbalFeedback    gimbal_feedback[kGimbalCount];        // +140 (52 B): 云台四颗达妙
+    DjiMotorFeedback  dji_feedback[kDjiMotorCount];         // +80  (48 B): 底盘四轮（CAN1 0x201–0x204）
+    DjiMotorFeedback  friction_feedback[kFrictionCount];    // +128 (24 B): 摩擦轮双电机（CAN3 0x201–0x202）
+    DjiMotorFeedback  feeder_feedback;                      // +152 (12 B): 拨弹盘单电机（CAN0 0x204）
+    GimbalFeedback    gimbal_feedback[kGimbalCount];        // +164 (64 B): 云台四颗达妙
 
     // 3. 固件与 OTA 信息
-    uint32_t          fw_version;                           // +192 (4 B):  (dirty<<24)|(major<<16)|(minor<<8)|patch
-    uint32_t          git_hash;                             // +196 (4 B):  Git 8 位短 hash
-    FlashSource       flash_source;                         // +200 (1 B):  0=Unknown, 1=Ota, 2=Manual
-    uint64_t          ota_timestamp;                        // +201 (8 B):  最近一次 OTA 上位机时间戳
+    uint32_t          fw_version;                           // +228 (4 B):  (dirty<<24)|(major<<16)|(minor<<8)|patch
+    uint32_t          git_hash;                             // +232 (4 B):  Git 8 位短 hash
+    FlashSource       flash_source;                         // +236 (1 B):  0=Unknown, 1=Ota, 2=Manual
+    uint8_t           fw_reserved[3];                       // +237 (3 B):  8 字节对齐填充
+    uint64_t          ota_timestamp;                        // +240 (8 B):  最近一次 OTA 上位机时间戳
 
     // 4. 尾部对齐填充
-    uint8_t           padding[kInputsPaddingBytes];         // +209 (47 B): 补齐到 256 B
+    uint8_t           padding[kInputsPaddingBytes];         // +248 (8 B):  补齐到 256 B
 };
 
 /**
- * @brief RxPDO：上位机 → 下位机，256 B
+ * @brief RxPDO：上位机 → 下位机，256 B（全字段 4 字节自然对齐）
  */
 struct PdoOutputs
 {
     // 1. 命令帧头
-    CommandHeader     header;                               // +0  (12 B): 魔数/长度/耗时/使能/节点命令
+    CommandHeader     header;                               // +0  (12 B): 魔数/长度/使能/节点命令/耗时
 
     // 2. 电机控制（DJI 连续，后接达妙云台）
     ChassisCommand    chassis_command;                      // +12 (8 B):  底盘四轮电流（CAN1 0x200）
     FrictionCommand   friction_command;                     // +20 (4 B):  摩擦轮电流（CAN3 0x200）
-    FeederCommand     feeder_command;                       // +24 (2 B):  拨弹盘电流（CAN0 0x200 槽 3）
-    GimbalCommand     gimbal_command;                       // +26 (20 B): 云台四槽力矩 + 命令
+    FeederCommand     feeder_command;                       // +24 (4 B):  拨弹盘电流（CAN0 0x200 槽 3）
+    GimbalCommand     gimbal_command;                       // +28 (20 B): 云台四槽力矩 + 命令
 
     // 3. 尾部保留区
-    uint8_t           reserved[kOutputsReservedBytes];      // +46 (210 B): 补齐到 256 B
+    uint8_t           reserved[kOutputsReservedBytes];      // +48 (208 B): 补齐到 256 B
 };
 
 #pragma pack(pop)
@@ -135,6 +136,22 @@ static_assert(std::is_trivially_copyable_v<CommandHeader>);
 
 static_assert(sizeof(FeedbackHeader) == 16);
 static_assert(sizeof(CommandHeader)  == 12);
+
+static_assert(offsetof(PdoInputs, remote)            == 16);
+static_assert(offsetof(PdoInputs, imu)               == 48);
+static_assert(offsetof(PdoInputs, dji_feedback)      == 80);
+static_assert(offsetof(PdoInputs, friction_feedback) == 128);
+static_assert(offsetof(PdoInputs, feeder_feedback)   == 152);
+static_assert(offsetof(PdoInputs, gimbal_feedback)   == 164);
+static_assert(offsetof(PdoInputs, fw_version)        == 228);
+static_assert(offsetof(PdoInputs, git_hash)          == 232);
+static_assert(offsetof(PdoInputs, flash_source)      == 236);
+static_assert(offsetof(PdoInputs, ota_timestamp)     == 240);
+
+static_assert(offsetof(PdoOutputs, chassis_command)  == 12);
+static_assert(offsetof(PdoOutputs, friction_command) == 20);
+static_assert(offsetof(PdoOutputs, feeder_command)   == 24);
+static_assert(offsetof(PdoOutputs, gimbal_command)   == 28);
 
 static_assert(sizeof(PdoOutputs) == kPdoBytes, "RxPDO must be 256 bytes");
 static_assert(sizeof(PdoInputs)  == kPdoBytes, "TxPDO must be 256 bytes");

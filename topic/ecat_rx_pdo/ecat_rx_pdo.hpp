@@ -22,10 +22,10 @@ namespace topic::ecat_rx_pdo {
 
 using namespace instance;
 
-#pragma pack(push, 1)
+#pragma pack(push, 4)
 
 /**
- * @brief 底盘电流命令（偏移 23，8 B）：一帧 C620 控制帧，从站原样转发到 CAN 0x200
+ * @brief 底盘电流命令（偏移 12，8 B）：一帧 C620 控制帧，从站原样转发到 CAN 0x200
  */
 struct ChassisCommand
 {
@@ -33,7 +33,7 @@ struct ChassisCommand
 };
 
 /**
- * @brief 摩擦轮电流命令（4 B）：两颗 DJI 控制帧，从站原样转发到 CAN3 0x200
+ * @brief 摩擦轮电流命令（偏移 20，4 B）：两颗 DJI 控制帧，从站原样转发到 CAN3 0x200
  */
 struct FrictionCommand
 {
@@ -41,11 +41,12 @@ struct FrictionCommand
 };
 
 /**
- * @brief 拨弹盘电流命令（2 B）：一颗 C610 控制帧，从站转发到 CAN0 0x200 槽 3 (0x204)
+ * @brief 拨弹盘电流命令（偏移 24，4 B）：一颗 C610 控制帧，从站转发到 CAN0 0x200 槽 3 (0x204)
  */
 struct FeederCommand
 {
-    int16_t current;                             // 拨弹盘目标电流原始值
+    int16_t  current;                            // 拨弹盘目标电流原始值
+    uint16_t reserved;                           // 4 字节对齐填充
 };
 
 /**
@@ -60,7 +61,7 @@ enum class GimbalCmd : uint8_t
 };
 
 /**
- * @brief 云台下行报文：四槽目标力矩（N·m）+ 每槽命令状态
+ * @brief 云台下行报文（偏移 28，20 B）：四槽目标力矩（N·m）+ 每槽命令状态
  */
 struct GimbalCommand
 {
@@ -85,7 +86,7 @@ static_assert(sizeof(float) == 4);
 static_assert(sizeof(GimbalCmd) == 1);
 static_assert(sizeof(ChassisCommand) == 8);
 static_assert(sizeof(FrictionCommand) == 4);
-static_assert(sizeof(FeederCommand) == 2);
+static_assert(sizeof(FeederCommand) == 4);
 static_assert(sizeof(GimbalCommand) == 20);
 static_assert(std::is_trivially_copyable_v<ChassisCommand>);
 static_assert(std::is_trivially_copyable_v<FrictionCommand>);

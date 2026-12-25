@@ -49,13 +49,14 @@ public:
         uint16_t can_id    = 0;         // 控制帧 ID
     };
 
-#pragma pack(push, 1)
+#pragma pack(push, 4)
     /**
      * @brief 单槽反馈快照（与 TxPDO 的 GimbalFeedback 同布局）
      */
     struct Feedback
     {
         DmState  status;                // 未上电 / 失能 / 使能 / 错误
+        uint8_t  reserved[3];           // 4 字节对齐填充
         float    position;              // 输出轴角度 rad
         float    omega;                 // 输出轴角速度 rad/s
         float    torque;                // 实际力矩 N·m

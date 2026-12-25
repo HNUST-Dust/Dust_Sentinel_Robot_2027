@@ -30,12 +30,13 @@ public:
     /**
      * @brief 单槽反馈快照（与 TxPDO 的 DjiMotorFeedback 同布局）
      */
-#pragma pack(push, 1)
+#pragma pack(push, 4)
     struct Feedback
     {
-        bool  status;        // true = 在线（槽位 = 数组下标）
-        float omega;         // 转子/轮角速度 rad/s
-        float current;       // 实际电流 A
+        bool    status;        // true = 在线（槽位 = 数组下标）
+        uint8_t reserved[3];   // 4 字节对齐填充
+        float   omega;         // 转子/轮角速度 rad/s
+        float   current;       // 实际电流 A
     };
 #pragma pack(pop)
 
@@ -58,6 +59,6 @@ private:
 
 inline Friction friction_;                                  // 模块唯一实例
 
-static_assert(sizeof(Friction::Feedback) == 9, "Feedback must match PDO motor slot");
+static_assert(sizeof(Friction::Feedback) == 12, "Feedback must match PDO motor slot");
 
 } // namespace instance::friction
