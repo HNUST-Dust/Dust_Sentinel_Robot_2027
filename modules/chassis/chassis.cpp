@@ -18,6 +18,7 @@
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 #include "to_can_tx.hpp"
 
 namespace instance::chassis {
@@ -146,5 +147,22 @@ CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 0, [](uint8
 CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 1, [](uint8_t* data) { instance::chassis::chassis_.OnRx(1, data); });
 CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 2, [](uint8_t* data) { instance::chassis::chassis_.OnRx(2, data); });
 CAN_RX_HANDLER(USER_RX_CAN1, instance::chassis::Chassis::kRxIdBase + 3, [](uint8_t* data) { instance::chassis::chassis_.OnRx(3, data); });
+
+static void CmdChassis(uint8_t* args)
+{
+    (void)args;
+    const auto& fb = instance::chassis::chassis_.ReadAll();
+    DUST_LOG_RAW("chassis: online_mask=0x%x", static_cast<unsigned>(instance::chassis::chassis_.OnlineMask()));
+    for (uint8_t i = 0; i < instance::chassis::Chassis::kCount; ++i) {
+        DUST_LOG_RAW("  [%u] st=%u age=%ums omg=%.2f cur=%.2f",
+            static_cast<unsigned>(i),
+            static_cast<unsigned>(fb[i].status),
+            static_cast<unsigned>(instance::chassis::chassis_.AgeMs(i)),
+            static_cast<double>(fb[i].omega),
+            static_cast<double>(fb[i].current));
+    }
+}
+
+REGISTER_SHELL_CMD("chassis", "show chassis motor status", CmdChassis);
 
 REGISTER_INIT(chassis_init, PreInit, High, HaltOnFail, nullptr, "chassis_init");

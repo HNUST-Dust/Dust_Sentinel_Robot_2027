@@ -14,7 +14,7 @@
 #include <cstdint>
 
 #include "heater.hpp"
-#include "icm42688p.hpp"
+#include "icm42688p_hxy.hpp"
 #include "imu_types.hpp"
 #include "thread.hpp"
 
@@ -53,7 +53,7 @@ public:
     bool Ready() const { return ready_; }
 
 private:
-    icm42688p::Icm42688p    source_;
+    icm42688p_hxy::Icm42688pHxy source_;
     heater::Heater          heater_     {};
 
     imu_dev::PhysicalSample sample_     {};

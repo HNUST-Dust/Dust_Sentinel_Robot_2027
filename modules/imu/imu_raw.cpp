@@ -26,6 +26,7 @@ extern "C" {
 #include "imu_raw.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 
 namespace instance::imu {
 
@@ -78,7 +79,7 @@ uint32_t NowUs()
 
 } // namespace
 
-Imu::Imu() : source_(icm42688p::Icm42688p::Builder().Spi(&kImuSpi).AccelOdr(icm42688p::Odr::Hz1600).GyroOdr(icm42688p::Odr::Hz1600).Build()) {}
+Imu::Imu() : source_(icm42688p_hxy::Icm42688pHxy::Builder().Spi(&kImuSpi).AccelOdr(icm42688p_hxy::Odr::Hz1600).GyroOdr(icm42688p_hxy::Odr::Hz1600).Build()) {}
 
 /**
  * @brief 初始化 ICM42688P 设备源
@@ -389,6 +390,25 @@ bool thread_start()
 }
 
 } // namespace
+
+static void CmdImu(uint8_t* args)
+{
+    (void)args;
+    instance::imu::Snapshot snap {};
+    instance::imu::imu_.ReadSnapshot(snap);
+    DUST_LOG_RAW("imu: ready=%u seq=%u tick=%uus gyro=(%.3f,%.3f,%.3f) acc=(%.3f,%.3f,%.3f)",
+        static_cast<unsigned>(instance::imu::imu_.Ready()),
+        static_cast<unsigned>(snap.seq),
+        static_cast<unsigned>(snap.tick_us),
+        static_cast<double>(snap.gyro[0]),
+        static_cast<double>(snap.gyro[1]),
+        static_cast<double>(snap.gyro[2]),
+        static_cast<double>(snap.accel[0]),
+        static_cast<double>(snap.accel[1]),
+        static_cast<double>(snap.accel[2]));
+}
+
+REGISTER_SHELL_CMD("imu", "show IMU snapshot status", CmdImu);
 
 REGISTER_INIT(thread_init, EarlyInit, High, HaltOnFail, nullptr, "imu_raw_init");
 REGISTER_THREAD(thread_start, EarlyThread, ContinueOnFail, "imu_raw_start");

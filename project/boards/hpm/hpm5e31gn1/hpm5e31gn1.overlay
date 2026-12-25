@@ -195,7 +195,7 @@
 	icm42688p: icm42688p@0 {
 		compatible = "invensense,icm4268x";
 		reg = <0>;
-		spi-max-frequency = <24000000>;
+		spi-max-frequency = <10000000>;
 		status = "okay";
 	};
 };

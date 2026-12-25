@@ -19,6 +19,7 @@
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 #include "to_can_tx.hpp"
 #include "ecat_rx_pdo.hpp"
 #include "angle.hpp"
@@ -277,6 +278,24 @@ bool gimbal_init()
 }
 
 } // namespace
+
+static void CmdGimbal(uint8_t* args)
+{
+    (void)args;
+    const auto& fb = instance::gimbal::gimbal_.ReadAll();
+    DUST_LOG_RAW("gimbal:");
+    for (uint8_t i = 0; i < instance::gimbal::Gimbal::kCount; ++i) {
+        DUST_LOG_RAW("  [%u] st=%u age=%ums pos=%.2f omg=%.2f tor=%.2f",
+            static_cast<unsigned>(i),
+            static_cast<unsigned>(fb[i].status),
+            static_cast<unsigned>(instance::gimbal::gimbal_.AgeMs(i)),
+            static_cast<double>(fb[i].position),
+            static_cast<double>(fb[i].omega),
+            static_cast<double>(fb[i].torque));
+    }
+}
+
+REGISTER_SHELL_CMD("gimbal", "show gimbal DM motor status", CmdGimbal);
 
 REGISTER_INIT(gimbal_init, PreInit, High, ContinueOnFail, nullptr, "gimbal_init");
 

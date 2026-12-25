@@ -69,7 +69,7 @@ config DUST_MOD_DEV_IMU_RAW
     bool "IMU raw source for ECAT"
     default n
     select DUST_SVC_IMU
-    select DUST_MOD_DEV_IMU_ICM42688P
+    select DUST_MOD_DEV_IMU_ICM42688P_HXY
     help
       Read accel/gyro from ICM42688P and expose a snapshot for EtherCAT.
 

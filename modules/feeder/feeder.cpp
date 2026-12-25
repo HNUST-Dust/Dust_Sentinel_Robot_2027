@@ -18,6 +18,7 @@
 #include "Irq_handlers.hpp"
 #include "Init_entry.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 #include "to_can_tx.hpp"
 
 namespace instance::feeder {
@@ -121,5 +122,17 @@ bool feeder_init()
 } // namespace
 
 CAN_RX_HANDLER(USER_RX_CAN0, instance::feeder::Feeder::kRxId, [](uint8_t* data) { instance::feeder::feeder_.OnRx(data); });
+
+static void CmdFeeder(uint8_t* args)
+{
+    (void)args;
+    const auto& fb = instance::feeder::feeder_.Read();
+    DUST_LOG_RAW("feeder: st=%u omg=%.2f cur=%.2f",
+        static_cast<unsigned>(fb.status),
+        static_cast<double>(fb.omega),
+        static_cast<double>(fb.current));
+}
+
+REGISTER_SHELL_CMD("feeder", "show feeder motor status", CmdFeeder);
 
 REGISTER_INIT(feeder_init, PreInit, High, HaltOnFail, nullptr, "feeder_init");

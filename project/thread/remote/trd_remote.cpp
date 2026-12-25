@@ -15,6 +15,8 @@
 #include "Init_entry.hpp"
 #include "uart.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
+#include "remote_to.hpp"
 #include <zephyr/kernel.h>
 
 namespace thread::remote {
@@ -54,6 +56,32 @@ bool thread_start()
 {
     return remote_.Start(ThreadPrio::High);
 }
+
+static void CmdRemote(uint8_t* args)
+{
+    (void)args;
+    topic::remote_to::Message msg {};
+    topic::remote_to::Read(msg);
+    DUST_LOG_RAW("remote: ver=%u ch=(%.2f,%.2f,%.2f,%.2f) sw=(%u,%u,%u,%u) st=(%u,%u,%u,%u,%u,%u,%u)",
+        static_cast<unsigned>(msg.version),
+        static_cast<double>(msg.chassisx),
+        static_cast<double>(msg.chassisy),
+        static_cast<double>(msg.yaw),
+        static_cast<double>(msg.pitch),
+        static_cast<unsigned>(msg.switch1),
+        static_cast<unsigned>(msg.switch2),
+        static_cast<unsigned>(msg.switch3),
+        static_cast<unsigned>(msg.switch4),
+        static_cast<unsigned>(msg.start1),
+        static_cast<unsigned>(msg.start2),
+        static_cast<unsigned>(msg.start3),
+        static_cast<unsigned>(msg.start4),
+        static_cast<unsigned>(msg.start5),
+        static_cast<unsigned>(msg.start6),
+        static_cast<unsigned>(msg.start7));
+}
+
+REGISTER_SHELL_CMD("remote", "show remote snapshot status", CmdRemote);
 
 REGISTER_INIT(thread_init, EarlyInit, High, HaltOnFail, nullptr, "remote_init");
 REGISTER_THREAD(thread_start, EarlyThread, ContinueOnFail, "remote_start");

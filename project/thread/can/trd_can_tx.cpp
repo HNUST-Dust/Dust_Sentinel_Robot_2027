@@ -28,6 +28,7 @@ extern "C" {
 #include "can.hpp"
 #include "Irq_handlers.hpp"
 #include "log.hpp"
+#include "shell_cmd.hpp"
 
 #pragma message "Compiling Thread/Can"
 
@@ -39,8 +40,8 @@ namespace thread::can {
 
 static Can user_can0{};
 static Can user_can1{};
-static Can user_can2{};
-// static Can user_can3{};	// 接线后再取消注释，避免悬空触发错误中断风暴
+// static Can user_can2{};	// 硬件异常暂时停用
+static Can user_can3{};
 
 struct CanTxChannel
 {
@@ -67,8 +68,8 @@ static constexpr uint32_t kTxBufMask = (1U << 16) - 1U;	// 经典 CAN 模式：1
 static CanTxChannel channels_[] {
 	{ {}, user_can0, &user_can0_msgq, "can0", DEVICE_DT_GET(DT_ALIAS(user_can0)), HPM_MCAN0, user_can0_rx_callback },
 	{ {}, user_can1, &user_can1_msgq, "can1", DEVICE_DT_GET(DT_ALIAS(user_can1)), HPM_MCAN1, user_can1_rx_callback },
-	{ {}, user_can2, &user_can2_msgq, "can2", DEVICE_DT_GET(DT_ALIAS(user_can2)), HPM_MCAN2, user_can2_rx_callback },
-	// { {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback }, // 接线后再启用
+	// { {}, user_can2, &user_can2_msgq, "can2", DEVICE_DT_GET(DT_ALIAS(user_can2)), HPM_MCAN2, user_can2_rx_callback }, // 硬件异常暂时停用
+	{ {}, user_can3, &user_can3_msgq, "can3", DEVICE_DT_GET(DT_ALIAS(user_can3)), HPM_MCAN3, user_can3_rx_callback },
 };
 
 /**
@@ -286,6 +287,32 @@ bool thread_start()
 	}
 	return true;
 }
+
+static void CmdCan(uint8_t* args)
+{
+	(void)args;
+	for (std::size_t i = 0; i < kCanCount; ++i) {
+		const auto& ch = channels_[i];
+		const uint32_t ecr = ch.base->ECR;
+		const uint32_t psr = ch.base->PSR;
+		DUST_LOG_RAW("%s: ok=%u fb=%u drop=%u cccr=0x%x psr=0x%x(lec=%u bo=%u ep=%u ew=%u) tec=%u rec=%u txbrp=0x%x",
+			ch.name,
+			static_cast<unsigned>(ch.direct_ok_cnt),
+			static_cast<unsigned>(ch.fallback_cnt),
+			static_cast<unsigned>(ch.drop_cnt),
+			static_cast<unsigned>(ch.base->CCCR),
+			static_cast<unsigned>(psr),
+			static_cast<unsigned>(psr & 0x7U),
+			static_cast<unsigned>((psr >> 7) & 1U),
+			static_cast<unsigned>((psr >> 5) & 1U),
+			static_cast<unsigned>((psr >> 6) & 1U),
+			static_cast<unsigned>(ecr & 0xFFU),
+			static_cast<unsigned>((ecr >> 8) & 0x7FU),
+			static_cast<unsigned>(ch.base->TXBRP));
+	}
+}
+
+REGISTER_SHELL_CMD("can", "show CAN tx stats and MCAN registers", CmdCan);
 
 REGISTER_INIT(thread_init, PreInit, High, HaltOnFail, nullptr, "can_init");
 REGISTER_THREAD(thread_start, PreThread, ContinueOnFail, "can_start");
