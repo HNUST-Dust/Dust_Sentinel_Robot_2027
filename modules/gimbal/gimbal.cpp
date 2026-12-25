@@ -174,14 +174,7 @@ void Gimbal::PublishTorque(uint8_t slot, float torque)
 
     std::memcpy(msg.data, frame, sizeof(msg.data));
 
-    if (!thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version)) {
-        static uint32_t last_full_ms[kCount] {};
-        const  uint32_t now_ms = k_uptime_get_32();
-        if ((now_ms - last_full_ms[slot]) >= 10000U) {
-            last_full_ms[slot] = now_ms;
-            DUST_LOG_ERR("gimbal[%u] torque msgq full id=0x%x", static_cast<unsigned>(slot), static_cast<unsigned>(msg.tx_id));
-        }
-    }
+    thread::can::SendFast(cfg_[slot].tx_queue, msg.tx_id, msg.data, msg.version);
 }
 
 /**

@@ -91,8 +91,8 @@ static uint32_t feedback_seq_       = 0;              // 回传帧序号
 static uint32_t last_sm2_count_     = 0;              // 最近一次 SM2 收帧计数
 static uint32_t last_command_ms_    = 0;              // 最近一次有效命令时间 ms
 static uint32_t last_sm2_wakeup_ms_ = 0;              // 最近一次 SM2 中断唤醒时间 ms
-
-static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数据
+static uint32_t last_remote_ver_    = 0;              // 最近一次已打包的遥控帧序号
+static RemoteFeedback remote_fb_    {};               // 预打包的遥控 TxPDO 快照
 
 /**
  * @brief 读取当前 MCU 本地时刻（µs，32 位）
@@ -101,18 +101,6 @@ static topic::remote_to::Message remote_msg_ {};      // 最近一帧遥控数�
 static uint32_t NowUs()
 {
     return static_cast<uint32_t>(k_cyc_to_us_floor64(k_cycle_get_64()));
-}
-
-/**
- * @brief 从 zbus 取遥控的最新消息
- */
-static void ReadTopics()
-{
-    topic::remote_to::Message remote {};
-
-    if (zbus_chan_read(&pub_remote_to, &remote, K_NO_WAIT) == 0) {
-        remote_msg_ = remote;
-    }
 }
 
 /**
@@ -151,7 +139,15 @@ static void UpdateInputs(PdoInputs& inputs)
  */
 static void FillInputs(PdoInputs& inputs)
 {
-    inputs.remote.Fill(remote_msg_);
+    topic::remote_to::Message remote {};
+    topic::remote_to::Read(remote);
+
+    if (remote.version != last_remote_ver_) {
+        last_remote_ver_ = remote.version;
+        remote_fb_.Fill(remote);
+    }
+
+    std::memcpy(&inputs.remote, &remote_fb_, sizeof(inputs.remote));
 
     // 底盘快照与 PDO 电机反馈块必须逐字段同布局，才能整块 memcpy
     static_assert(sizeof  (Chassis::Feedback) == sizeof(DjiMotorFeedback), "slot layout mismatch");
@@ -260,7 +256,6 @@ static TaskResult Task(void* context)
     PdoInputs  inputs  {};
     PdoOutputs outputs {};
 
-    ReadTopics();
     FillInputs(inputs);
 
     // Poll 和 PDI 均可触发输入映射，先提交本拍的低频反馈。
@@ -285,7 +280,8 @@ static TaskResult Task(void* context)
 
     boot_confirm_.FeedWatchdog();
 
-    if (operational && boot_confirm_.IsTrial()) {
+    if (operational && boot_confirm_.IsTrial()) 
+	{
         if (boot_confirm_.ConfirmApp()) {
             DUST_LOG_INF("ecat: trial app confirmed");
         }
@@ -302,6 +298,7 @@ static TaskResult Task(void* context)
         // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位回到 Bootloader
         ppor_reset_mask_set_source_enable(HPM_PPOR, ppor_reset_software);
         ppor_sw_reset(HPM_PPOR, 1000U);
+
         while (true) {
         }
     }
@@ -335,6 +332,8 @@ static TaskResult Task(void* context)
     const unsigned int out_key = irq_lock();
     outputs_ = outputs;
     irq_unlock(out_key);
+
+    k_yield();
 
     return TaskResult::Continue;
 }
@@ -390,7 +389,7 @@ static void CmdDbg(uint8_t* args)
     (void)args;
 
     topic::remote_to::Message remote {};
-    (void)zbus_chan_read(&pub_remote_to, &remote, K_NO_WAIT);
+    topic::remote_to::Read(remote);
     RemoteFeedback rfb {};
     rfb.Fill(remote);
 
