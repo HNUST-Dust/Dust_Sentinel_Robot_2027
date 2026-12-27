@@ -99,6 +99,10 @@ void Feeder::Publish(int16_t current_raw)
     msg.version = ++tx_version_;
     std::memset(msg.data, 0, sizeof(msg.data));
 
+    constexpr int16_t kMaxRaw = 10000;
+    if (current_raw >  kMaxRaw) current_raw =  kMaxRaw;
+    if (current_raw < -kMaxRaw) current_raw = -kMaxRaw;
+
     const uint16_t v = static_cast<uint16_t>(current_raw);
     msg.data[kFrameSlot * 2]     = static_cast<uint8_t>(v >> 8);
     msg.data[kFrameSlot * 2 + 1] = static_cast<uint8_t>(v & 0xFFU);
