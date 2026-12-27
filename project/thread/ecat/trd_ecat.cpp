@@ -552,4 +552,28 @@ static void CmdCpu(uint8_t* args)
 
 REGISTER_SHELL_CMD("cpu", "show per-thread CPU usage", CmdCpu);
 
+/**
+ * @brief shell 命令 `reboot`：安全清零输出后触发 HPM_PPOR 软件复位
+ */
+static void CmdReboot(uint8_t* args)
+{
+    (void)args;
+
+    DUST_LOG_RAW("reboot: stopping outputs and resetting...");
+    chassis_.Publish({});
+    friction_.Publish({});
+    feeder_.Publish(0);
+    gimbal_.Publish({}, false);
+    k_msleep(20);
+
+    // HPM5E00 未实现 sys_arch_reboot，直接触发 HPM_PPOR 软件复位
+    ppor_reset_mask_set_source_enable(HPM_PPOR, ppor_reset_software);
+    ppor_sw_reset(HPM_PPOR, 1000U);
+
+    while (true) {
+    }
+}
+
+REGISTER_SHELL_CMD("reboot", "stop outputs and software reset MCU", CmdReboot);
+
 } // namespace thread::ecat
